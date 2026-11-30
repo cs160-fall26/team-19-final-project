@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -18,7 +19,9 @@ import {
   type GridSelection,
   type GridTile,
 } from "@/components/reference-grid";
+import { DeleteReferencesDialog } from "@/components/delete-references-dialog";
 import { FolderDialog } from "@/components/folder-dialog";
+import { TileMenu, type TileMenuAction } from "@/components/tile-menu";
 import {
   useReferences,
   type LibraryCopy,
@@ -270,7 +273,27 @@ export function LibraryView() {
     open: boolean;
     targetIds?: string[];
   }>({ open: false });
-  // Picking references to take to the Generate page.
+  /** References waiting for delete confirmation, from the selection or a tile's menu. */
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
+  const [tileMenu, setTileMenu] = useState<{
+    ref: DesignReference;
+    at: { x: number; y: number };
+  } | null>(null);
+  const closeTileMenu = useCallback(() => setTileMenu(null), []);
+  const openTileMenu = useCallback(
+    (ref: DesignReference, at: { x: number; y: number }) => setTileMenu({ ref, at }),
+    [],
+  );
+
+  function onTileAction(action: TileMenuAction) {
+    if (!tileMenu) return;
+    const { ref } = tileMenu;
+    setTileMenu(null);
+    if (action === "open") router.push(`/r/${ref.id}`);
+    else if (action === "move") setFolderDialog({ open: true, targetIds: [ref.id] });
+    else setDeleteIds([ref.id]);
+  }
+  // Picking references to generate with, file into a folder, or delete.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selection: GridSelection | undefined = selecting
@@ -533,7 +556,11 @@ export function LibraryView() {
             ) : (
               <>
                 {results.matches.length > 0 ? (
-                  <ReferenceGrid tiles={results.matches} selection={selection} />
+                  <ReferenceGrid
+                    tiles={results.matches}
+                    selection={selection}
+                    onTileMenu={openTileMenu}
+                  />
                 ) : (
                   <p className="py-16 text-center font-mono text-xs text-black/50">
                     {results.searching
@@ -556,7 +583,11 @@ export function LibraryView() {
                         Related references are unavailable. {relatedSearch.error}
                       </p>
                     ) : results.related.length > 0 ? (
-                      <ReferenceGrid tiles={results.related} selection={selection} />
+                      <ReferenceGrid
+                        tiles={results.related}
+                        selection={selection}
+                        onTileMenu={openTileMenu}
+                      />
                     ) : (
                       <p className={NOTE_CLASS}>
                         Nothing else in the library is close in meaning.
@@ -585,7 +616,7 @@ export function LibraryView() {
               onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
               className="underline underline-offset-4 hover:text-black"
             >
-              {selecting ? "Cancel selection" : "Select to generate"}
+              {selecting ? "Cancel selection" : "Select"}
             </button>
           </>
         ) : null
@@ -618,6 +649,15 @@ export function LibraryView() {
                   Move to folder
                 </button>
               ) : null}
+              {selectedIds.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setDeleteIds(selectedIds)}
+                  className="font-mono text-[11px] text-red-600 underline underline-offset-4 hover:text-red-700"
+                >
+                  Delete
+                </button>
+              ) : null}
               <LimeCta
                 onClick={generateWithSelection}
                 disabled={selectedIds.length === 0}
@@ -637,6 +677,24 @@ export function LibraryView() {
         onOpenChange={(open) => setFolderDialog((d) => ({ ...d, open }))}
         targetIds={folderDialog.targetIds}
       />
+      <DeleteReferencesDialog
+        open={deleteIds !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteIds(null);
+        }}
+        ids={deleteIds ?? []}
+        onDeleted={(deleted) =>
+          setSelectedIds((prev) => prev.filter((id) => !deleted.includes(id)))
+        }
+      />
+      {tileMenu ? (
+        <TileMenu
+          at={tileMenu.at}
+          title={tileMenu.ref.title}
+          onAction={onTileAction}
+          onClose={closeTileMenu}
+        />
+      ) : null}
     </LibraryFrame>
   );
 }

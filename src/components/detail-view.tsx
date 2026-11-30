@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/collapsible";
 import { LimeCta } from "@/components/lime-cta";
 import { BoundingBoxOverlay } from "@/components/bounding-box-overlay";
+import { DeleteReferencesDialog } from "@/components/delete-references-dialog";
 import { FolderDialog } from "@/components/folder-dialog";
 import { LocationMap } from "@/components/location-map";
 import { useReferences } from "@/components/references-provider";
@@ -72,6 +74,8 @@ export function DetailView({
   part?: string;
 }) {
   const { getById, ready, loadError, references, folders } = useReferences();
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const ref = getById(id);
   // The library as it was left: the same search, colour and view.
   const backHref = libraryHref();
@@ -325,6 +329,13 @@ export function DetailView({
             >
               Back to library
             </Link>
+            <button
+              type="button"
+              onClick={() => setDeleting(true)}
+              className="ml-auto font-mono text-[11px] text-red-600 underline underline-offset-4 hover:text-red-700"
+            >
+              Delete reference
+            </button>
           </div>
         </aside>
 
@@ -347,6 +358,12 @@ export function DetailView({
         open={folderDialog.open}
         onOpenChange={(open) => setFolderDialog((d) => ({ ...d, open }))}
         targetIds={folderDialog.targetIds}
+      />
+      <DeleteReferencesDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        ids={[ref.id]}
+        onDeleted={() => router.push(backHref)}
       />
     </div>
   );

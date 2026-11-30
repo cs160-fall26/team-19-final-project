@@ -19,9 +19,12 @@ export type GridSelection = {
 export function ReferenceGrid({
   tiles,
   selection,
+  onTileMenu,
 }: {
   tiles: GridTile[];
   selection?: GridSelection;
+  /** Right-click (or the keyboard's menu key) on a tile, at that point on screen. */
+  onTileMenu?: (ref: DesignReference, at: { x: number; y: number }) => void;
 }) {
   return (
     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 md:gap-3 lg:grid-cols-5 xl:grid-cols-6">
@@ -41,6 +44,20 @@ export function ReferenceGrid({
             key={ref.id}
             className="animate-[wml-fade_0.5s_ease_forwards] opacity-0"
             style={{ animationDelay: `${Math.min(index, 18) * 28}ms` }}
+            onContextMenu={
+              onTileMenu
+                ? (event) => {
+                    event.preventDefault();
+                    // From the keyboard there is no pointer: open by the tile.
+                    const box = event.currentTarget.getBoundingClientRect();
+                    const fromKeys = event.clientX === 0 && event.clientY === 0;
+                    onTileMenu(ref, {
+                      x: fromKeys ? box.left + 12 : event.clientX,
+                      y: fromKeys ? box.top + 12 : event.clientY,
+                    });
+                  }
+                : undefined
+            }
           >
             {selection ? (
               <button

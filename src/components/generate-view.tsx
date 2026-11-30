@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 import { AccountButton } from "@/components/account-button";
 import { AppNav } from "@/components/app-nav";
+import {
+  GenerationProgress,
+  ProgressBar,
+  progressFraction,
+} from "@/components/generation-progress";
 import { ReferencePicker } from "@/components/reference-picker";
 import { useReferences } from "@/components/references-provider";
 import {
@@ -119,6 +124,7 @@ export function GenerateView() {
     chars: number;
     partial: string;
     revising: boolean;
+    startedAt: number;
   } | null>(null);
   const [dropping, setDropping] = useState(false);
   const [text, setText] = useState("");
@@ -352,11 +358,13 @@ export function GenerateView() {
     const revising = Boolean(previous);
     let written = "";
     let lastShown = 0;
+    const startedAt = Date.now();
     setProgress({
       status: revising ? "Working out the changes…" : "Starting the design…",
       chars: 0,
       partial: "",
       revising,
+      startedAt,
     });
     try {
       const result = await requestGeneration(
@@ -371,7 +379,13 @@ export function GenerateView() {
         (event) => {
           if (event.type === "restart") {
             written = "";
-            setProgress({ status: event.text, chars: 0, partial: "", revising: false });
+            setProgress({
+              status: event.text,
+              chars: 0,
+              partial: "",
+              revising: false,
+              startedAt,
+            });
             return;
           }
           if (event.type === "status") {
@@ -689,14 +703,7 @@ export function GenerateView() {
               })
             )}
 
-            {busy && progress ? (
-              <p className="font-mono text-[11px] tracking-wide text-black/55">
-                <span className="animate-pulse">{progress.status}</span>
-                {progress.chars > 0
-                  ? ` ${(progress.chars / 1000).toFixed(1)}k characters`
-                  : ""}
-              </p>
-            ) : null}
+            {busy && progress ? <GenerationProgress progress={progress} /> : null}
             {error ? (
               <div className="space-y-2" role="alert">
                 <p className="font-mono text-xs text-red-600">{error}</p>
@@ -925,6 +932,12 @@ export function GenerateView() {
                 html={withReferenceImages(progress.partial, chatImages)}
                 title="Design in progress"
                 className="absolute inset-0 size-full border-0 bg-white"
+              />
+            ) : null}
+            {busy && progress ? (
+              <ProgressBar
+                fraction={progressFraction(progress)}
+                className="absolute inset-x-0 top-0 z-10"
               />
             ) : null}
             {busy ? (

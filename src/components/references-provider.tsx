@@ -19,6 +19,7 @@ import {
 import {
   createFolder as createFolderRequest,
   deleteFolder as deleteFolderRequest,
+  deleteReference,
   loadFolders,
   loadReferences,
   moveReferenceToFolder,
@@ -57,6 +58,11 @@ type ReferencesContextValue = {
   deleteFolder: (id: string) => Promise<void>;
   /** Files every id into `folderId`, or out of any folder when it is null. */
   moveToFolder: (ids: string[], folderId: string | null) => Promise<void>;
+  /**
+   * Deletes references for good. Resolves with the ids that could not be
+   * deleted, each with the reason; the rest are gone from the library.
+   */
+  removeReferences: (ids: string[]) => Promise<{ id: string; error: string }[]>;
   /** Generation chats, most recently active first. Kept in this browser. */
   chats: Chat[];
   saveChat: (chat: Chat) => Promise<void>;
@@ -234,6 +240,18 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
     setReferences((prev) => prev.map((ref) => byId.get(ref.id) ?? ref));
   }, []);
 
+  const removeReferences = useCallback(async (ids: string[]) => {
+    const results = await Promise.allSettled(ids.map((id) => deleteReference(id)));
+    const failed: { id: string; error: string }[] = [];
+    const removed = new Set<string>();
+    results.forEach((result, i) => {
+      if (result.status === "fulfilled") removed.add(ids[i]);
+      else failed.push({ id: ids[i], error: reason(result.reason, "Could not delete the reference.") });
+    });
+    setReferences((prev) => prev.filter((ref) => !removed.has(ref.id)));
+    return failed;
+  }, []);
+
   const value = useMemo(
     () => ({
       references,
@@ -247,6 +265,7 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
       renameFolder,
       deleteFolder,
       moveToFolder,
+      removeReferences,
       chats,
       saveChat: storeChat,
       removeChat,
@@ -263,6 +282,7 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
       renameFolder,
       deleteFolder,
       moveToFolder,
+      removeReferences,
       chats,
       storeChat,
       removeChat,

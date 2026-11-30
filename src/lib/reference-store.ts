@@ -396,6 +396,24 @@ export async function updateReferenceFolder(
   };
 }
 
+/**
+ * Deletes a reference and everything stored beside it: the photo, its crop,
+ * the record, its search embedding and any deep-analysis parts. False when no
+ * reference has that id.
+ */
+export async function deleteReference(id: string): Promise<boolean> {
+  if (!ID_PATTERN.test(id)) return false;
+  const dir = referenceDir(id);
+  try {
+    await fs.access(path.join(dir, RECORD_FILE));
+  } catch (error) {
+    if (hasCode(error, "ENOENT", "ENOTDIR")) return false;
+    throw error;
+  }
+  await fs.rm(dir, { recursive: true, force: true });
+  return true;
+}
+
 /** Unfiles every reference in `folderId`, e.g. once the folder itself is deleted. */
 export async function clearFolder(folderId: string): Promise<void> {
   const references = await listReferences();

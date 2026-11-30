@@ -116,3 +116,13 @@
     transform: translateY(0);
   }
 }
+
+/* A bar sliding across, for work whose length is not known yet. */
+@keyframes wml-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}

@@ -95,6 +95,13 @@ export async function deleteFolder(id: string): Promise<void> {
   });
 }
 
+/** Deletes a reference and its files for good. */
+export async function deleteReference(id: string): Promise<void> {
+  await call<{ ok: true }>("Could not delete the reference", `/api/references/${id}`, {
+    method: "DELETE",
+  });
+}
+
 /** Files `id` into `folderId`, or out of any folder when `folderId` is null. */
 export async function moveReferenceToFolder(
   id: string,
