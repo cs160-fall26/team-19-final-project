@@ -13,11 +13,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
+    // Browser extensions add attributes to <html> and <body> before React
+    // loads (e.g. data-processed-…). This ignores attribute differences on
+    // these two elements only; mismatches inside the page are still reported.
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${GeistSans.variable} ${GeistMono.variable} ${GeistPixelSquare.variable} h-full antialiased`}
     >
       <body
+        suppressHydrationWarning
         className={`${GeistSans.className} flex min-h-full flex-col bg-[#f4f4f4] text-black`}
       >
         <ReferencesProvider>{children}</ReferencesProvider>

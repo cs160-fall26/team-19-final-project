@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AccountButton } from "@/components/account-button";
 import { AppNav } from "@/components/app-nav";
 import { LimeCta } from "@/components/lime-cta";
 import { LibraryMap, type MapItem } from "@/components/library-map";
@@ -105,7 +106,10 @@ function LibraryFrame({
 }) {
   return (
     <div className="relative flex min-h-full flex-1 flex-col bg-[#f4f4f4]">
-      <header className="px-4 pt-8 pb-8 text-center md:px-8">
+      <header className="relative px-4 pt-8 pb-8 text-center md:px-8">
+        <div className="absolute top-7 right-4 md:right-8">
+          <AccountButton />
+        </div>
         <div className="mb-7 flex justify-center">
           <AppNav active="library" />
         </div>

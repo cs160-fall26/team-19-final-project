@@ -12,6 +12,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { AccountButton } from "@/components/account-button";
 import { AppNav } from "@/components/app-nav";
 import { ReferencePicker } from "@/components/reference-picker";
 import { useReferences } from "@/components/references-provider";
@@ -519,7 +520,9 @@ export function GenerateView() {
         <div className="justify-self-center">
           <AppNav active="generate" />
         </div>
-        <div aria-hidden />
+        <div className="justify-self-end">
+          <AccountButton />
+        </div>
       </header>
 
       <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(360px,480px)_1fr]">
