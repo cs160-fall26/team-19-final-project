@@ -24,6 +24,8 @@ const SCOPES: { scope: LibraryScope; label: string; placeholder: string }[] = [
   },
 ];
 
+export type FolderOption = { id: string; name: string; count: number };
+
 const SWITCH_BUTTON =
   "text-black/45 underline-offset-4 transition-colors outline-none hover:text-black focus-visible:underline aria-pressed:text-black aria-pressed:underline";
 
@@ -40,6 +42,11 @@ type SearchControlsProps = {
   /** Labels offered under the search box. */
   suggestions: LabelCount[];
   onSuggestion: (label: string) => void;
+  /** Folders to filter by; empty once nothing has been filed yet. */
+  folderOptions: FolderOption[];
+  selectedFolder: string | null;
+  onFolderChange: (folder: string | null) => void;
+  onManageFolders: () => void;
 };
 
 /**
@@ -58,6 +65,10 @@ export function SearchControls({
   onScopeChange,
   suggestions,
   onSuggestion,
+  folderOptions,
+  selectedFolder,
+  onFolderChange,
+  onManageFolders,
 }: SearchControlsProps) {
   const searched = SCOPES.find((option) => option.scope === scope) ?? SCOPES[0];
   return (
@@ -166,6 +177,42 @@ export function SearchControls({
           ))}
         </div>
       </div>
+
+      {scope === "references" && folderOptions.length > 0 ? (
+        <div
+          role="group"
+          aria-label="Folder"
+          className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-wide"
+        >
+          <span className="text-[10px] tracking-[0.14em] text-black/45 uppercase">
+            Folder
+          </span>
+          {folderOptions.map((option) => {
+            const active = selectedFolder === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onFolderChange(active ? null : option.id)}
+                className="border border-black/15 px-2 py-1 transition-colors outline-none hover:border-black aria-pressed:border-black aria-pressed:bg-black aria-pressed:text-white"
+              >
+                {option.name}{" "}
+                <span className={active ? "text-white/60" : "text-black/40"}>
+                  {option.count}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onManageFolders}
+            className="text-black/45 underline-offset-4 hover:text-black hover:underline"
+          >
+            Manage
+          </button>
+        </div>
+      ) : null}
 
       {suggestions.length > 0 ? (
         <ul

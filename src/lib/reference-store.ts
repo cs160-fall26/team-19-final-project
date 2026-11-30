@@ -166,6 +166,7 @@ function parseFields(value: unknown): StoredReference {
   if (photoId !== undefined && !ID_PATTERN.test(photoId)) {
     invalid(`"photoId" may only contain letters, digits, "-" and "_".`);
   }
+  const folderId = optionalText(input.folderId, "folderId");
   return {
     id,
     title: text(input.title, "title"),
@@ -183,6 +184,7 @@ function parseFields(value: unknown): StoredReference {
     },
     ...(note ? { note } : {}),
     ...(photoId ? { photoId } : {}),
+    ...(folderId ? { folderId } : {}),
     location: geoPoint(input.location),
     capturedAt:
       input.capturedAt === undefined || input.capturedAt === null
@@ -360,6 +362,46 @@ export async function createReference(
     },
     created: true,
   };
+}
+
+/**
+ * Files a reference into `folderId`, or out of any folder when it is null.
+ * Null when no reference has that id.
+ */
+export async function updateReferenceFolder(
+  id: string,
+  folderId: string | null,
+): Promise<DesignReference | null> {
+  if (!ID_PATTERN.test(id)) return null;
+  const file = path.join(referenceDir(id), RECORD_FILE);
+  let raw: string;
+  try {
+    raw = await fs.readFile(file, "utf8");
+  } catch (error) {
+    if (hasCode(error, "ENOENT", "ENOTDIR")) return null;
+    throw error;
+  }
+  const fields = parseFields({
+    ...object(JSON.parse(raw), "reference"),
+    id,
+    folderId,
+  });
+  const staging = path.join(referenceDir(id), `.${RECORD_FILE}-${randomUUID()}`);
+  await fs.writeFile(staging, `${JSON.stringify(fields, null, 2)}\n`);
+  await fs.rename(staging, file);
+  return {
+    ...fields,
+    imageUrl: imageUrlFor(id),
+    ...((await thumbnailPath(id)) ? { thumbnailUrl: thumbnailUrlFor(id) } : {}),
+  };
+}
+
+/** Unfiles every reference in `folderId`, e.g. once the folder itself is deleted. */
+export async function clearFolder(folderId: string): Promise<void> {
+  const references = await listReferences();
+  for (const ref of references) {
+    if (ref.folderId === folderId) await updateReferenceFolder(ref.id, null);
+  }
 }
 
 /** The stored photo, or null when there is no such reference. */

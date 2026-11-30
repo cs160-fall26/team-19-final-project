@@ -78,6 +78,13 @@ export type Chat = {
   updatedAt: string;
 };
 
+/** A named group of references the designer sorts the library into. */
+export type Folder = {
+  id: string;
+  name: string;
+  createdAt: string;
+};
+
 export type DesignReference = {
   id: string;
   title: string;
@@ -94,6 +101,8 @@ export type DesignReference = {
   note?: string;
   /** Shared by every reference extracted from the same upload. */
   photoId?: string;
+  /** The folder this reference is filed in. Absent when it is unfiled. */
+  folderId?: string;
   /** The boxed region on its own, shown in the library grid. */
   thumbnailUrl?: string;
   /**

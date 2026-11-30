@@ -1,4 +1,4 @@
-import type { DesignReference } from "@/lib/types";
+import type { DesignReference, Folder } from "@/lib/types";
 
 // The library lives on disk, behind the server's /api/references routes
 // (src/lib/reference-store.ts), so it does not depend on this browser.
@@ -48,6 +48,65 @@ export async function saveReference(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(ref),
+    },
+  );
+  return reference;
+}
+
+/** Every folder in the library, alphabetically. */
+export async function loadFolders(): Promise<Folder[]> {
+  const { folders } = await call<{ folders: Folder[] }>(
+    "Could not load folders",
+    "/api/folders",
+    { cache: "no-store" },
+  );
+  return folders;
+}
+
+export async function createFolder(name: string): Promise<Folder> {
+  const { folder } = await call<{ folder: Folder }>(
+    "Could not create the folder",
+    "/api/folders",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    },
+  );
+  return folder;
+}
+
+export async function renameFolder(id: string, name: string): Promise<Folder> {
+  const { folder } = await call<{ folder: Folder }>(
+    "Could not rename the folder",
+    `/api/folders/${id}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    },
+  );
+  return folder;
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+  await call<{ ok: true }>("Could not delete the folder", `/api/folders/${id}`, {
+    method: "DELETE",
+  });
+}
+
+/** Files `id` into `folderId`, or out of any folder when `folderId` is null. */
+export async function moveReferenceToFolder(
+  id: string,
+  folderId: string | null,
+): Promise<DesignReference> {
+  const { reference } = await call<{ reference: DesignReference }>(
+    "Could not move the reference",
+    `/api/references/${id}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folderId }),
     },
   );
   return reference;

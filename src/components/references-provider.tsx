@@ -9,14 +9,22 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Chat, DesignReference } from "@/lib/types";
+import type { Chat, DesignReference, Folder } from "@/lib/types";
 import { deleteChat, loadChats, saveChat } from "@/lib/chat-storage";
 import {
   browserLibraryCopied,
   markBrowserLibraryCopied,
   readBrowserLibrary,
 } from "@/lib/browser-library";
-import { loadReferences, saveReference } from "@/lib/storage";
+import {
+  createFolder as createFolderRequest,
+  deleteFolder as deleteFolderRequest,
+  loadFolders,
+  loadReferences,
+  moveReferenceToFolder,
+  renameFolder as renameFolderRequest,
+  saveReference,
+} from "@/lib/storage";
 
 /** Progress of copying a library this browser still held onto disk. */
 export type LibraryCopy = {
@@ -41,6 +49,14 @@ type ReferencesContextValue = {
   /** Resolves once the reference is stored; rejects if the server refuses it. */
   addReference: (ref: DesignReference) => Promise<void>;
   getById: (id: string) => DesignReference | undefined;
+  /** Folders the library is sorted into, alphabetically. */
+  folders: Folder[];
+  createFolder: (name: string) => Promise<Folder>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  /** Deletes the folder; anything filed in it becomes unfiled. */
+  deleteFolder: (id: string) => Promise<void>;
+  /** Files every id into `folderId`, or out of any folder when it is null. */
+  moveToFolder: (ids: string[], folderId: string | null) => Promise<void>;
   /** Generation chats, most recently active first. Kept in this browser. */
   chats: Chat[];
   saveChat: (chat: Chat) => Promise<void>;
@@ -59,6 +75,21 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [libraryCopy, setLibraryCopy] = useState<LibraryCopy | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadFolders()
+      .then((loaded) => {
+        if (!cancelled) setFolders(loaded);
+      })
+      .catch(() => {
+        // Folders stay empty; the library still works unfiled.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,6 +203,37 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
     [references],
   );
 
+  const createFolder = useCallback(async (name: string) => {
+    const folder = await createFolderRequest(name);
+    setFolders((prev) => [...prev, folder].sort((a, b) => a.name.localeCompare(b.name)));
+    return folder;
+  }, []);
+
+  const renameFolder = useCallback(async (id: string, name: string) => {
+    const folder = await renameFolderRequest(id, name);
+    setFolders((prev) =>
+      prev
+        .map((f) => (f.id === id ? folder : f))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    );
+  }, []);
+
+  const deleteFolder = useCallback(async (id: string) => {
+    await deleteFolderRequest(id);
+    setFolders((prev) => prev.filter((f) => f.id !== id));
+    setReferences((prev) =>
+      prev.map((ref) => (ref.folderId === id ? { ...ref, folderId: undefined } : ref)),
+    );
+  }, []);
+
+  const moveToFolder = useCallback(async (ids: string[], folderId: string | null) => {
+    const moved = await Promise.all(
+      ids.map((id) => moveReferenceToFolder(id, folderId)),
+    );
+    const byId = new Map(moved.map((ref) => [ref.id, ref]));
+    setReferences((prev) => prev.map((ref) => byId.get(ref.id) ?? ref));
+  }, []);
+
   const value = useMemo(
     () => ({
       references,
@@ -180,6 +242,11 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
       libraryCopy,
       addReference,
       getById,
+      folders,
+      createFolder,
+      renameFolder,
+      deleteFolder,
+      moveToFolder,
       chats,
       saveChat: storeChat,
       removeChat,
@@ -191,6 +258,11 @@ export function ReferencesProvider({ children }: { children: ReactNode }) {
       libraryCopy,
       addReference,
       getById,
+      folders,
+      createFolder,
+      renameFolder,
+      deleteFolder,
+      moveToFolder,
       chats,
       storeChat,
       removeChat,

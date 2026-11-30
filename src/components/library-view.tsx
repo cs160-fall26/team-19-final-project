@@ -17,11 +17,12 @@ import {
   type GridSelection,
   type GridTile,
 } from "@/components/reference-grid";
+import { FolderDialog } from "@/components/folder-dialog";
 import {
   useReferences,
   type LibraryCopy,
 } from "@/components/references-provider";
-import { SearchControls } from "@/components/search-controls";
+import { SearchControls, type FolderOption } from "@/components/search-controls";
 import { UploadDialog } from "@/components/upload-dialog";
 import {
   describeColorPick,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/color";
 import {
   filtersHref,
+  matchesFolder,
   readFilters,
   rememberLibraryHref,
   type LibraryFilters,
@@ -186,11 +188,13 @@ function caption(ref: DesignReference, matched: string[]): GridTile["labels"] {
 }
 
 function findResults(
-  references: DesignReference[],
+  allReferences: DesignReference[],
   query: string,
   color: ColorPick | null,
   related: RelatedSearch,
+  folder: string | null,
 ): Results {
+  const references = allReferences.filter((ref) => matchesFolder(ref, folder));
   const searching = wordsOf(query).length > 0;
   const colorScore = (ref: DesignReference) =>
     color ? paletteMatch(ref.metadata.palette, color) : 1;
@@ -254,9 +258,14 @@ function findParts(parts: SearchablePart[], query: string): PartResults {
 }
 
 export function LibraryView() {
-  const { references, ready, loadError, libraryCopy } = useReferences();
+  const { references, folders, ready, loadError, libraryCopy } = useReferences();
   const searchParams = useSearchParams();
   const router = useRouter();
+  // Folders to pick from, or to file the current selection into.
+  const [folderDialog, setFolderDialog] = useState<{
+    open: boolean;
+    targetIds?: string[];
+  }>({ open: false });
   // Picking references to take to the Generate page.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -282,8 +291,22 @@ export function LibraryView() {
   const [filters, setFilters] = useState<LibraryFilters>(() =>
     readFilters(searchParams),
   );
-  const { query, color, mode, scope } = filters;
+  const { query, color, mode, scope, folder } = filters;
   const inParts = scope === "parts";
+  const folderOptions = useMemo<FolderOption[]>(() => {
+    if (folders.length === 0) return [];
+    const unfiled = references.filter((ref) => !ref.folderId).length;
+    return [
+      ...folders.map((f) => ({
+        id: f.id,
+        name: f.name,
+        count: references.filter((ref) => ref.folderId === f.id).length,
+      })),
+      { id: "unfiled", name: "Unfiled", count: unfiled },
+    ];
+  }, [folders, references]);
+  const folderName = (id: string | null) =>
+    id === "unfiled" ? "Unfiled" : (folders.find((f) => f.id === id)?.name ?? null);
 
   // Keep the address bar, and where "Back to library" leads, in step.
   useEffect(() => {
@@ -299,8 +322,8 @@ export function LibraryView() {
   // Related results are about references, so parts do not ask for them.
   const relatedSearch = useRelated(inParts ? "" : searched);
   const results = useMemo(
-    () => findResults(references, searched, color, relatedSearch),
-    [references, searched, color, relatedSearch],
+    () => findResults(references, searched, color, relatedSearch, folder),
+    [references, searched, color, relatedSearch, folder],
   );
   const partsLoad = useParts(inParts);
   const parts = useMemo(
@@ -321,7 +344,7 @@ export function LibraryView() {
   );
 
   const count = references.length;
-  const filtering = results.searching || color !== null;
+  const filtering = results.searching || color !== null || folder !== null;
   const status = !ready
     ? "Loading…"
     : loadError
@@ -363,6 +386,10 @@ export function LibraryView() {
           onSuggestion={(label) =>
             setFilters((f) => ({ ...f, query: completeWith(f.query, label) }))
           }
+          folderOptions={folderOptions}
+          selectedFolder={folder}
+          onFolderChange={(next) => setFilters((f) => ({ ...f, folder: next }))}
+          onManageFolders={() => setFolderDialog({ open: true })}
         />
 
         {inParts ? (
@@ -441,6 +468,7 @@ export function LibraryView() {
                       <span className="sr-only">{describeColorPick(color)}</span>
                     </>
                   ) : null}
+                  {folder ? ` in ${folderName(folder)}` : ""}
                   {results.related.length > 0
                     ? ` · ${results.related.length} related`
                     : ""}
@@ -448,7 +476,7 @@ export function LibraryView() {
                   <button
                     type="button"
                     onClick={() =>
-                      setFilters((f) => ({ ...f, query: "", color: null }))
+                      setFilters((f) => ({ ...f, query: "", color: null, folder: null }))
                     }
                     className="underline underline-offset-4 hover:text-black"
                   >
@@ -505,8 +533,10 @@ export function LibraryView() {
                 ) : (
                   <p className="py-16 text-center font-mono text-xs text-black/50">
                     {results.searching
-                      ? `No reference matches “${searched.trim()}”${color ? " in that colour" : ""}.`
-                      : "No palette has that colour."}
+                      ? `No reference matches “${searched.trim()}”${color ? " in that colour" : ""}${folder ? ` in ${folderName(folder)}` : ""}.`
+                      : color
+                        ? `No palette has that colour${folder ? ` in ${folderName(folder)}` : ""}.`
+                        : `No references in ${folderName(folder)}.`}
                   </p>
                 )}
 
@@ -575,6 +605,15 @@ export function LibraryView() {
                   Clear
                 </button>
               ) : null}
+              {selectedIds.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setFolderDialog({ open: true, targetIds: selectedIds })}
+                  className="font-mono text-[11px] underline underline-offset-4 hover:text-black"
+                >
+                  Move to folder
+                </button>
+              ) : null}
               <LimeCta
                 onClick={generateWithSelection}
                 disabled={selectedIds.length === 0}
@@ -589,6 +628,11 @@ export function LibraryView() {
       }
     >
       {content}
+      <FolderDialog
+        open={folderDialog.open}
+        onOpenChange={(open) => setFolderDialog((d) => ({ ...d, open }))}
+        targetIds={folderDialog.targetIds}
+      />
     </LibraryFrame>
   );
 }
