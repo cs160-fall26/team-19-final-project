@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { AccountButton } from "@/components/account-button";
+import { MentionMenu } from "@/components/mention-menu";
 import { AppNav } from "@/components/app-nav";
 import {
   GenerationProgress,
@@ -42,6 +43,8 @@ import {
   sendEditorKey,
   withEditor,
 } from "@/lib/design-editor";
+import { mentionAt, rankMentions, type MentionMatch } from "@/lib/mention-search";
+import { useRelated } from "@/lib/use-related";
 import type {
   Chat,
   DesignMessage,
@@ -143,6 +146,51 @@ export function GenerateView() {
   const previewRef = useRef<HTMLIFrameElement>(null);
   const started = useRef(false);
   const threadRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  /** The @ mention being typed, if any. */
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  // Closeness in meaning, asked of the server once the query has 2+ letters.
+  const mentionRelated = useRelated(mention?.query ?? "");
+  const mentionItems = useMemo(
+    () =>
+      mention
+        ? rankMentions(
+            references,
+            mention.query,
+            mentionRelated.status === "done"
+              ? mentionRelated.results.map((r) => r.id)
+              : [],
+          ).slice(0, 50)
+        : [],
+    [mention, references, mentionRelated],
+  );
+
+  /** Re-reads the mention at the caret after typing or moving the caret. */
+  function syncMention(el: HTMLTextAreaElement) {
+    const next = mentionAt(el.value, el.selectionStart);
+    setMention((prev) => {
+      if (prev?.start !== next?.start || prev?.query !== next?.query) setMentionIndex(0);
+      return next;
+    });
+  }
+
+  /** Puts "@Title " in place of the typed mention and attaches the reference. */
+  function chooseMention({ ref }: MentionMatch) {
+    const el = textareaRef.current;
+    if (!el || !mention) return;
+    const caret = el.selectionStart;
+    const inserted = `@${ref.title} `;
+    const next = text.slice(0, mention.start) + inserted + text.slice(caret);
+    setText(next.slice(0, 2000));
+    setAttached((prev) => (prev.includes(ref.id) ? prev : [...prev, ref.id]));
+    setMention(null);
+    const at = mention.start + inserted.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(at, at);
+    });
+  }
 
   const chat = chats.find((c) => c.id === chatId) ?? null;
   const messages = useMemo(() => chat?.messages ?? [], [chat]);
@@ -721,7 +769,17 @@ export function GenerateView() {
           </div>
 
           {/* Composer */}
-          <div className="shrink-0 border-t border-black/8 px-5 py-4 md:px-6">
+          <div className="relative shrink-0 border-t border-black/8 px-5 py-4 md:px-6">
+            {mention && !busy ? (
+              <MentionMenu
+                items={mentionItems}
+                activeIndex={mentionIndex}
+                query={mention.query}
+                libraryEmpty={references.length === 0}
+                onHover={setMentionIndex}
+                onChoose={chooseMention}
+              />
+            ) : null}
             {attached.length > 0 ? (
               <div className="mb-3 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
                 {attached.map((id) => {
@@ -786,8 +844,23 @@ export function GenerateView() {
                 <Paperclip className="size-4" />
               </button>
               <textarea
+                ref={textareaRef}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  syncMention(e.target);
+                }}
+                onSelect={(e) => syncMention(e.currentTarget)}
+                onBlur={() => setMention(null)}
+                role="combobox"
+                aria-expanded={mention !== null}
+                aria-controls="mention-menu"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  mention && mentionItems[mentionIndex]
+                    ? `mention-${mentionItems[mentionIndex].ref.id}`
+                    : undefined
+                }
                 onPaste={(e) => {
                   const files = [...e.clipboardData.files].filter((f) =>
                     f.type.startsWith("image/"),
@@ -798,6 +871,29 @@ export function GenerateView() {
                   void addImageFiles(files);
                 }}
                 onKeyDown={(e) => {
+                  if (mention && !e.nativeEvent.isComposing) {
+                    const count = mentionItems.length;
+                    if (e.key === "ArrowDown" && count) {
+                      e.preventDefault();
+                      setMentionIndex((i) => (i + 1) % count);
+                      return;
+                    }
+                    if (e.key === "ArrowUp" && count) {
+                      e.preventDefault();
+                      setMentionIndex((i) => (i - 1 + count) % count);
+                      return;
+                    }
+                    if ((e.key === "Enter" || e.key === "Tab") && count) {
+                      e.preventDefault();
+                      chooseMention(mentionItems[mentionIndex] ?? mentionItems[0]);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setMention(null);
+                      return;
+                    }
+                  }
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void send();
@@ -824,8 +920,8 @@ export function GenerateView() {
               </button>
             </div>
             <p className="mt-2 font-mono text-[10px] text-black/40">
-              Enter to send · Shift+Enter for a new line · Paste or drop images
-              to attach them
+              Enter to send · Shift+Enter for a new line · @ to mention a
+              reference · Paste or drop images to attach them
               {chatRefIds.length > 0
                 ? ` · ${chatRefIds.length} reference${chatRefIds.length === 1 ? "" : "s"} in this chat`
                 : ""}
