@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/collapsible";
 import { LimeCta } from "@/components/lime-cta";
 import { BoundingBoxOverlay } from "@/components/bounding-box-overlay";
+import { FolderDialog } from "@/components/folder-dialog";
 import { LocationMap } from "@/components/location-map";
 import { useReferences } from "@/components/references-provider";
 import { StudySection } from "@/components/study-section";
@@ -70,7 +71,7 @@ export function DetailView({
   /** A part of the reference's study to show opened. */
   part?: string;
 }) {
-  const { getById, ready, loadError, references } = useReferences();
+  const { getById, ready, loadError, references, folders } = useReferences();
   const ref = getById(id);
   // The library as it was left: the same search, colour and view.
   const backHref = libraryHref();
@@ -83,6 +84,13 @@ export function DetailView({
   const [metaOpen, setMetaOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [folderDialog, setFolderDialog] = useState<{
+    open: boolean;
+    targetIds: string[];
+  }>({ open: false, targetIds: [] });
+  const folderName = ref?.folderId
+    ? (folders.find((f) => f.id === ref.folderId)?.name ?? "Unfiled")
+    : "Unfiled";
 
   useEffect(() => {
     if (!copied) return;
@@ -157,6 +165,31 @@ export function DetailView({
                 ? `Captured ${formatCapturedAt(ref.capturedAt)}`
                 : `Added ${formatDate(ref.addedAt)} · no capture date in file`}
             </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-black/55">
+            <span>Folder: {folderName}</span>
+            <button
+              type="button"
+              onClick={() => setFolderDialog({ open: true, targetIds: [ref.id] })}
+              className="underline underline-offset-4 hover:text-black"
+            >
+              Move…
+            </button>
+            {siblings.length > 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setFolderDialog({
+                    open: true,
+                    targetIds: [ref.id, ...siblings.map((s) => s.id)],
+                  })
+                }
+                className="underline underline-offset-4 hover:text-black"
+              >
+                Move this photo’s {siblings.length + 1} boxes together
+              </button>
+            ) : null}
           </div>
 
           {ref.note ? (
@@ -309,6 +342,12 @@ export function DetailView({
       </div>
 
       <StudySection key={ref.id} id={ref.id} part={part} note={ref.note} />
+
+      <FolderDialog
+        open={folderDialog.open}
+        onOpenChange={(open) => setFolderDialog((d) => ({ ...d, open }))}
+        targetIds={folderDialog.targetIds}
+      />
     </div>
   );
 }

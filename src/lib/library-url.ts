@@ -10,6 +10,8 @@ export type LibraryFilters = {
   color: ColorPick | null;
   mode: LibraryMode;
   scope: LibraryScope;
+  /** A folder id to show only its references, "unfiled" for none, or null for all. */
+  folder: string | null;
 };
 
 /**
@@ -24,17 +26,35 @@ export function readFilters(params: {
     color: parseColorPick(params.get("color")),
     mode: params.get("view") === "map" ? "map" : "grid",
     scope: params.get("in") === "parts" ? "parts" : "references",
+    folder: params.get("folder") || null,
   };
 }
 
-export function filtersHref({ query, color, mode, scope }: LibraryFilters): string {
+export function filtersHref({
+  query,
+  color,
+  mode,
+  scope,
+  folder,
+}: LibraryFilters): string {
   const params = new URLSearchParams();
   if (query.trim()) params.set("q", query);
   if (scope === "parts") params.set("in", "parts");
   if (color) params.set("color", formatColorPick(color));
   if (mode === "map") params.set("view", "map");
+  if (folder) params.set("folder", folder);
   const search = params.toString();
   return search ? `/?${search}` : "/";
+}
+
+/** True when `ref` belongs in `folder` ("unfiled" for none, null for every reference). */
+export function matchesFolder(
+  ref: { folderId?: string },
+  folder: string | null,
+): boolean {
+  if (folder === null) return true;
+  if (folder === "unfiled") return !ref.folderId;
+  return ref.folderId === folder;
 }
 
 // The library as it was last shown in this tab, so that "Back to library" on
