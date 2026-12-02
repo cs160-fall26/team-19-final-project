@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { Search, X } from "lucide-react";
 import { HueBar } from "@/components/hue-bar";
 import { describeColorPick, TONE_SWATCH, TONES, type ColorPick } from "@/lib/color";
@@ -42,6 +44,8 @@ type SearchControlsProps = {
   /** Labels offered under the search box. */
   suggestions: LabelCount[];
   onSuggestion: (label: string) => void;
+  /** Shown before the Grid / Map / Folders switch, e.g. the Select button. */
+  selectButton?: ReactNode;
 };
 
 /**
@@ -60,6 +64,7 @@ export function SearchControls({
   onScopeChange,
   suggestions,
   onSuggestion,
+  selectButton,
 }: SearchControlsProps) {
   const searched = SCOPES.find((option) => option.scope === scope) ?? SCOPES[0];
   return (
@@ -150,6 +155,13 @@ export function SearchControls({
           ) : null}
         </div>
 
+        <div className="flex items-center gap-4">
+        {selectButton ? (
+          <>
+            {selectButton}
+            <span aria-hidden className="h-3 w-px bg-black/15" />
+          </>
+        ) : null}
         <div
           role="group"
           aria-label="View"
@@ -166,6 +178,7 @@ export function SearchControls({
               {option.label}
             </button>
           ))}
+        </div>
         </div>
       </div>
 

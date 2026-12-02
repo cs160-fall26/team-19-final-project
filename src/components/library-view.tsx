@@ -5,9 +5,11 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { SquareCheck } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AccountButton } from "@/components/account-button";
 import { AppNav } from "@/components/app-nav";
@@ -17,6 +19,7 @@ import { PartGrid, type PartTile } from "@/components/part-grid";
 import {
   ReferenceGrid,
   type GridSelection,
+  type SelectKeys,
   type GridTile,
 } from "@/components/reference-grid";
 import { DeleteReferencesDialog } from "@/components/delete-references-dialog";
@@ -312,15 +315,8 @@ export function LibraryView() {
   // Picking references to generate with, file into a folder, or delete.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const selection: GridSelection | undefined = selecting
-    ? {
-        selectedIds,
-        onToggle: (id) =>
-          setSelectedIds((prev) =>
-            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-          ),
-      }
-    : undefined;
+  /** The last tile picked, where a ⇧-click range starts. */
+  const anchorRef = useRef<string | null>(null);
 
   /** Briefly confirms a selection was filed, in place of the count. */
   const [filedNote, setFiledNote] = useState<string | null>(null);
@@ -401,6 +397,49 @@ export function LibraryView() {
     () => suggestLabels(inParts ? parts : references, query, 12),
     [inParts, parts, references, query],
   );
+  // Tiles in the order shown, for ⇧-click ranges and ⌘A.
+  const visibleIds = useMemo(
+    () => [...results.matches, ...results.related].map(({ ref }) => ref.id),
+    [results],
+  );
+  const canSelect = mode === "grid" && !inParts;
+
+  /** Toggles one tile, or with ⇧ adds every tile from the last pick to it. */
+  function toggleSelect(id: string, { shift }: SelectKeys) {
+    setSelecting(true);
+    const anchor = anchorRef.current;
+    const from = anchor ? visibleIds.indexOf(anchor) : -1;
+    const to = visibleIds.indexOf(id);
+    if (shift && selecting && from !== -1 && to !== -1) {
+      const range = visibleIds.slice(Math.min(from, to), Math.max(from, to) + 1);
+      setSelectedIds((prev) => [...prev, ...range.filter((x) => !prev.includes(x))]);
+    } else {
+      setSelectedIds((prev) =>
+        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+      );
+    }
+    anchorRef.current = id;
+  }
+  const selection: GridSelection | undefined = canSelect
+    ? { selectedIds, active: selecting, onToggle: toggleSelect }
+    : undefined;
+
+  // ⌘A / Ctrl+A selects every tile shown, unless typing somewhere.
+  useEffect(() => {
+    if (!canSelect) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "a") return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      e.preventDefault();
+      setSelecting(true);
+      setSelectedIds(visibleIds);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [canSelect, visibleIds]);
+
   const mapItems = useMemo<MapItem[]>(
     () => [
       ...results.matches.map(({ ref }) => ({ ref, related: false })),
@@ -455,6 +494,20 @@ export function LibraryView() {
           suggestions={suggestions}
           onSuggestion={(label) =>
             setFilters((f) => ({ ...f, query: completeWith(f.query, label) }))
+          }
+          selectButton={
+            canSelect ? (
+              <button
+                type="button"
+                data-keeps-selection
+                aria-pressed={selecting}
+                onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+                className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-wide text-black/45 transition-colors hover:text-black aria-pressed:text-black"
+              >
+                <SquareCheck className="size-3.5" strokeWidth={1.75} />
+                {selecting ? "Done" : "Select"}
+              </button>
+            ) : null
           }
         />
 
@@ -674,22 +727,6 @@ export function LibraryView() {
   return (
     <LibraryFrame
       status={status}
-      statusAction={
-        // Selecting works on the reference grid, not on parts or the map.
-        ready && !loadError && count > 0 && !inParts && mode === "grid" ? (
-          <>
-            {" · "}
-            <button
-              type="button"
-              data-keeps-selection
-              onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-              className="underline underline-offset-4 hover:text-black"
-            >
-              {selecting ? "Cancel selection" : "Select"}
-            </button>
-          </>
-        ) : null
-      }
       note={libraryCopy ? <LibraryCopyNote copy={libraryCopy} /> : null}
       floating={
         selecting && !inParts && mode === "grid" ? (

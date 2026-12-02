@@ -86,7 +86,9 @@ export function DetailView({
         .sort((a, b) => b.addedAt.localeCompare(a.addedAt))
     : [];
   const [metaOpen, setMetaOpen] = useState(false);
-  const [mapOpen, setMapOpen] = useState(true);
+  // Open by default only when there is a place to show; a click decides after that.
+  const [mapChoice, setMapOpen] = useState<boolean | null>(null);
+  const mapOpen = mapChoice ?? Boolean(ref?.location);
   const [copied, setCopied] = useState(false);
   const [folderDialog, setFolderDialog] = useState<{
     open: boolean;
