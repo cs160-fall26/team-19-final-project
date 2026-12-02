@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   AtSign,
@@ -234,10 +234,11 @@ export function GenerateView() {
 
   // The empty box suggests things to try, a different one every few seconds,
   // so the @ mention and pasting show up where they are used.
-  const newestTitle = useMemo(
-    () => [...references].sort((a, b) => b.addedAt.localeCompare(a.addedAt))[0]?.title,
-    [references],
-  );
+  const newestTitle = useMemo(() => {
+    const title = [...references].sort((a, b) => b.addedAt.localeCompare(a.addedAt))[0]?.title;
+    // Short enough that the example stays on one line.
+    return title && title.length > 18 ? `${title.slice(0, 17).trimEnd()}…` : title;
+  }, [references]);
   const hasDesigns = designs.length > 0;
   const placeholders = useMemo(
     () =>
@@ -245,20 +246,28 @@ export function GenerateView() {
         ? [
             "Ask for a change",
             "Try: make the background charcoal",
-            "Try: a bolder font for the headline",
-            ...(newestTitle ? [`Try: use @${newestTitle} as the hero image`] : []),
+            "Try: a bolder headline font",
+            ...(newestTitle ? [`Try: use @${newestTitle} as the hero`] : []),
           ]
         : [
             "Describe the design you want",
-            "Try: a wordmark logo for a studio called Kiln",
-            ...(newestTitle ? [`Try: a poster built around @${newestTitle}`] : []),
-            "Try: paste an image and ask for a matching palette card",
-            "Try: a landing hero in the colours of reference 1",
+            "Try: a wordmark logo for Kiln",
+            ...(newestTitle ? [`Try: a poster with @${newestTitle}`] : []),
+            "Try: paste an image for a palette card",
+            "Try: a landing hero in warm tones",
           ],
     [hasDesigns, newestTitle],
   );
   const placeholder = useRotating(placeholders, 4000, text === "" && !busy);
   // Shift+Enter matters once a message runs past a line.
+  // The box is one line tall and grows with what is typed, up to about
+  // eight lines. The examples in the placeholder never change its height.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (text) el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [text]);
   const showNewLineHint = !busy && (text.length > 60 || text.includes("\n"));
   // Library images are served from the app's URLs, which a sandboxed design
   // frame cannot load by relative path. Each is fetched once and embedded;
@@ -987,11 +996,11 @@ export function GenerateView() {
                     void send();
                   }
                 }}
-                rows={2}
+                rows={1}
                 maxLength={2000}
                 disabled={busy}
                 placeholder={placeholder}
-                className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 font-mono text-[11px] leading-relaxed outline-none placeholder:text-black/35 disabled:opacity-60"
+                className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 font-mono text-[11px] leading-relaxed outline-none placeholder:truncate placeholder:text-black/35 disabled:opacity-60"
               />
               <ShortcutTip label="Send" keys={["↵"]}>
                 <button
