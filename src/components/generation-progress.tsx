@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { GENERATION_TIPS, useRotating } from "@/components/composer-hints";
 
 export type GenerationStep = { text: string; at: number };
 
@@ -155,6 +156,12 @@ export function GenerationProgress({ progress }: { progress: GenerationProgressS
   }, [progress.partial, open]);
 
   const steps = progress.steps ?? [];
+  // A tip to read while waiting, starting somewhere different each time.
+  const [tips] = useState(() => {
+    const start = Math.floor(Math.random() * GENERATION_TIPS.length);
+    return [...GENERATION_TIPS.slice(start), ...GENERATION_TIPS.slice(0, start)];
+  });
+  const tip = useRotating(tips, 7000);
   return (
     <div className="max-w-[85%]">
       <button
@@ -168,7 +175,7 @@ export function GenerationProgress({ progress }: { progress: GenerationProgressS
           {[0, 1, 2].map((i) => (
             <span
               key={i}
-              className="size-[5px] animate-[wml-dot_1.2s_ease-in-out_infinite] rounded-full bg-[#d9774a]"
+              className="size-[6px] animate-[wml-dot_1.2s_ease-in-out_infinite] rounded-full border-[0.5px] border-black/60 bg-[#CCFF00]"
               style={{ animationDelay: `${i * 0.16}s` }}
             />
           ))}
@@ -187,6 +194,12 @@ export function GenerationProgress({ progress }: { progress: GenerationProgressS
         />
         <span className="sr-only">{open ? "Hide the work" : "Show the work"}</span>
       </button>
+      <p className="flex gap-2 pl-[3px] font-mono text-[11px] leading-relaxed text-black/40">
+        <span aria-hidden className="text-black/25">⎿</span>
+        <span key={tip} className="animate-[wml-message_0.4s_ease-out]">
+          Tip: {tip}
+        </span>
+      </p>
 
       {open ? (
         <div

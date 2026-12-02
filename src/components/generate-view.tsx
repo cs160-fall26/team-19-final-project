@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
+  AtSign,
   ChevronDown,
+  ImagePlus,
   Move,
   Paperclip,
   Plus,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 import { AccountButton } from "@/components/account-button";
 import { MentionMenu } from "@/components/mention-menu";
+import { Kbd, ShortcutTip, useRotating } from "@/components/composer-hints";
 import { AppNav } from "@/components/app-nav";
 import {
   GenerationProgress,
@@ -195,6 +198,23 @@ export function GenerateView() {
     });
   }
 
+  /** The @ button: types an @ at the caret, which opens the reference list. */
+  function startMention() {
+    const el = textareaRef.current;
+    if (!el) return;
+    const caret = el.selectionStart ?? text.length;
+    const before = text.slice(0, caret);
+    const insert = before === "" || /\s$/.test(before) ? "@" : " @";
+    const next = before + insert + text.slice(el.selectionEnd ?? caret);
+    setText(next.slice(0, 2000));
+    const at = caret + insert.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(at, at);
+      syncMention(el);
+    });
+  }
+
   const chat = chats.find((c) => c.id === chatId) ?? null;
   const messages = useMemo(() => chat?.messages ?? [], [chat]);
   const designs = messages.filter(
@@ -211,6 +231,35 @@ export function GenerateView() {
     [messages, pasted],
   );
   const lookup = (id: string) => resolveReference(id, getById, knownPasted);
+
+  // The empty box suggests things to try, a different one every few seconds,
+  // so the @ mention and pasting show up where they are used.
+  const newestTitle = useMemo(
+    () => [...references].sort((a, b) => b.addedAt.localeCompare(a.addedAt))[0]?.title,
+    [references],
+  );
+  const hasDesigns = designs.length > 0;
+  const placeholders = useMemo(
+    () =>
+      hasDesigns
+        ? [
+            "Ask for a change",
+            "Try: make the background charcoal",
+            "Try: a bolder font for the headline",
+            ...(newestTitle ? [`Try: use @${newestTitle} as the hero image`] : []),
+          ]
+        : [
+            "Describe the design you want",
+            "Try: a wordmark logo for a studio called Kiln",
+            ...(newestTitle ? [`Try: a poster built around @${newestTitle}`] : []),
+            "Try: paste an image and ask for a matching palette card",
+            "Try: a landing hero in the colours of reference 1",
+          ],
+    [hasDesigns, newestTitle],
+  );
+  const placeholder = useRotating(placeholders, 4000, text === "" && !busy);
+  // Shift+Enter matters once a message runs past a line.
+  const showNewLineHint = !busy && (text.length > 60 || text.includes("\n"));
   // Library images are served from the app's URLs, which a sandboxed design
   // frame cannot load by relative path. Each is fetched once and embedded;
   // until then the full address stands in.
@@ -845,22 +894,43 @@ export function GenerateView() {
                 e.preventDefault();
                 void addImageFiles([...e.dataTransfer.files]);
               }}
-              className={`flex items-end gap-2 border bg-[#f6f6f6] p-2 focus-within:border-black ${dropping ? "border-black bg-[#CCFF00]/15" : "border-black/15"}`}
+              className={`relative flex items-end gap-2 border bg-[#f6f6f6] p-2 focus-within:border-black ${dropping ? "border-black bg-[#CCFF00]/15" : "border-black/15"}`}
             >
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                disabled={busy || references.length === 0}
-                aria-label="Attach references"
-                title={
+              {dropping ? (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 border border-dashed border-black bg-[#CCFF00]/40 font-mono text-[11px]">
+                  <ImagePlus className="size-4" />
+                  Drop to attach
+                </div>
+              ) : null}
+              <ShortcutTip
+                label={
                   references.length === 0
-                    ? "Your library is empty"
-                    : "Attach references from your library"
+                    ? "Your library is empty · paste or drop images"
+                    : "Attach from library · or paste / drop images"
                 }
-                className="flex size-9 shrink-0 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black disabled:opacity-30"
               >
-                <Paperclip className="size-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  disabled={busy || references.length === 0}
+                  aria-label="Attach references"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black disabled:opacity-30"
+                >
+                  <Paperclip className="size-4" />
+                </button>
+              </ShortcutTip>
+              <ShortcutTip label="Mention a reference" keys={["@"]}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={startMention}
+                  disabled={busy || references.length === 0}
+                  aria-label="Mention a reference"
+                  className="-ml-2 flex size-9 shrink-0 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black disabled:opacity-30"
+                >
+                  <AtSign className="size-4" />
+                </button>
+              </ShortcutTip>
               <textarea
                 ref={textareaRef}
                 value={text}
@@ -920,30 +990,39 @@ export function GenerateView() {
                 rows={2}
                 maxLength={2000}
                 disabled={busy}
-                placeholder={
-                  designs.length > 0
-                    ? "Ask for a change, e.g. “make the background charcoal”"
-                    : "Describe the design, e.g. “a wordmark logo for a studio called Kiln, using reference 1 as the mark”"
-                }
+                placeholder={placeholder}
                 className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 font-mono text-[11px] leading-relaxed outline-none placeholder:text-black/35 disabled:opacity-60"
               />
-              <button
-                type="button"
-                onClick={() => void send()}
-                disabled={!text.trim() || busy}
-                aria-label="Send"
-                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#CCFF00] text-black transition-transform hover:scale-105 disabled:pointer-events-none disabled:opacity-40"
-              >
-                <ArrowUp className="size-4" strokeWidth={2.25} />
-              </button>
+              <ShortcutTip label="Send" keys={["↵"]}>
+                <button
+                  type="button"
+                  onClick={() => void send()}
+                  disabled={!text.trim() || busy}
+                  aria-label="Send"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#CCFF00] text-black transition-transform hover:scale-105 disabled:opacity-40"
+                >
+                  <ArrowUp className="size-4" strokeWidth={2.25} />
+                </button>
+              </ShortcutTip>
             </div>
-            <p className="mt-2 font-mono text-[10px] text-black/40">
-              Enter to send · Shift+Enter for a new line · @ to mention a
-              reference · Paste or drop images to attach them
-              {chatRefIds.length > 0
-                ? ` · ${chatRefIds.length} reference${chatRefIds.length === 1 ? "" : "s"} in this chat`
-                : ""}
-            </p>
+            {/* Only what applies right now: the new-line key once a message
+                gets long, and how many references the chat holds. */}
+            {chatRefIds.length > 0 || showNewLineHint ? (
+              <div className="mt-2 flex items-center justify-between gap-3 font-mono text-[10px] text-black/40">
+                <span>
+                  {chatRefIds.length > 0
+                    ? `${chatRefIds.length} reference${chatRefIds.length === 1 ? "" : "s"} in this chat`
+                    : ""}
+                </span>
+                {showNewLineHint ? (
+                  <span className="flex animate-[wml-message_0.3s_ease-out] items-center gap-1 [&_kbd]:border-black/15 [&_kbd]:bg-black/5">
+                    <Kbd>⇧</Kbd>
+                    <Kbd>↵</Kbd>
+                    <span className="ml-0.5">new line</span>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </section>
 
