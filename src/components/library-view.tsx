@@ -21,12 +21,14 @@ import {
 } from "@/components/reference-grid";
 import { DeleteReferencesDialog } from "@/components/delete-references-dialog";
 import { FolderDialog } from "@/components/folder-dialog";
-import { TileMenu, type TileMenuAction } from "@/components/tile-menu";
+import { AddToFolderMenu } from "@/components/add-to-folder-menu";
+import { FolderBoard } from "@/components/folder-board";
+import { TileMenu, tileMenuItems, type TileMenuAction } from "@/components/tile-menu";
 import {
   useReferences,
   type LibraryCopy,
 } from "@/components/references-provider";
-import { SearchControls, type FolderOption } from "@/components/search-controls";
+import { SearchControls } from "@/components/search-controls";
 import { UploadDialog } from "@/components/upload-dialog";
 import {
   describeColorPick,
@@ -265,7 +267,7 @@ function findParts(parts: SearchablePart[], query: string): PartResults {
 }
 
 export function LibraryView() {
-  const { references, folders, ready, loadError, libraryCopy } = useReferences();
+  const { references, folders, ready, loadError, libraryCopy, moveToFolder } = useReferences();
   const searchParams = useSearchParams();
   const router = useRouter();
   // Folders to pick from, or to file the current selection into.
@@ -291,8 +293,22 @@ export function LibraryView() {
     setTileMenu(null);
     if (action === "open") router.push(`/r/${ref.id}`);
     else if (action === "move") setFolderDialog({ open: true, targetIds: [ref.id] });
+    else if (action === "remove") void removeFromFolder([ref.id]);
     else setDeleteIds([ref.id]);
   }
+
+  /** Takes references out of their folder; they stay in the library. */
+  async function removeFromFolder(ids: string[]) {
+    const from = folders.find((f) => f.id === getFolderOf(ids[0]))?.name;
+    try {
+      await moveToFolder(ids, null);
+      setSelectedIds([]);
+      setFiledNote(`Removed ${ids.length} from “${from ?? "the folder"}”`);
+    } catch (cause) {
+      setFiledNote(cause instanceof Error ? cause.message : "Could not remove them from the folder.");
+    }
+  }
+  const getFolderOf = (id: string) => references.find((r) => r.id === id)?.folderId;
   // Picking references to generate with, file into a folder, or delete.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -306,10 +322,45 @@ export function LibraryView() {
       }
     : undefined;
 
+  /** Briefly confirms a selection was filed, in place of the count. */
+  const [filedNote, setFiledNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!filedNote) return;
+    const timer = window.setTimeout(() => setFiledNote(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [filedNote]);
+
   function stopSelecting() {
     setSelecting(false);
     setSelectedIds([]);
   }
+
+  // Esc, or a click anywhere but a photo or the selection bar, cancels the
+  // selection. Not while a menu or dialog is open: Esc closes that first.
+  useEffect(() => {
+    if (!selecting) return;
+    const overlayOpen = () =>
+      document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]') !== null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !overlayOpen()) {
+        setSelecting(false);
+        setSelectedIds([]);
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || overlayOpen()) return;
+      const target = e.target as Element | null;
+      if (target?.closest("[data-keeps-selection]")) return;
+      setSelecting(false);
+      setSelectedIds([]);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [selecting]);
 
   function generateWithSelection() {
     stashReferencesForGenerate(selectedIds);
@@ -320,18 +371,6 @@ export function LibraryView() {
   );
   const { query, color, mode, scope, folder } = filters;
   const inParts = scope === "parts";
-  const folderOptions = useMemo<FolderOption[]>(() => {
-    if (folders.length === 0) return [];
-    const unfiled = references.filter((ref) => !ref.folderId).length;
-    return [
-      ...folders.map((f) => ({
-        id: f.id,
-        name: f.name,
-        count: references.filter((ref) => ref.folderId === f.id).length,
-      })),
-      { id: "unfiled", name: "Unfiled", count: unfiled },
-    ];
-  }, [folders, references]);
   const folderName = (id: string | null) =>
     id === "unfiled" ? "Unfiled" : (folders.find((f) => f.id === id)?.name ?? null);
 
@@ -371,7 +410,11 @@ export function LibraryView() {
   );
 
   const count = references.length;
-  const filtering = results.searching || color !== null || folder !== null;
+  /** A search or colour narrowing what is shown (inside a folder or not). */
+  const narrowed = results.searching || color !== null;
+  const folderCount = folder
+    ? references.filter((ref) => matchesFolder(ref, folder)).length
+    : 0;
   const status = !ready
     ? "Loading…"
     : loadError
@@ -413,13 +456,15 @@ export function LibraryView() {
           onSuggestion={(label) =>
             setFilters((f) => ({ ...f, query: completeWith(f.query, label) }))
           }
-          folderOptions={folderOptions}
-          selectedFolder={folder}
-          onFolderChange={(next) => setFilters((f) => ({ ...f, folder: next }))}
-          onManageFolders={() => setFolderDialog({ open: true })}
         />
 
-        {inParts ? (
+        {mode === "folders" ? (
+          <FolderBoard
+            onOpen={(id) =>
+              setFilters((f) => ({ ...f, mode: "grid", scope: "references", folder: id }))
+            }
+          />
+        ) : inParts ? (
           <section aria-label="Parts">
             {partsLoad.status === "failed" ? (
               <p
@@ -477,7 +522,31 @@ export function LibraryView() {
           </section>
         ) : (
           <>
-            {filtering ? (
+            {folder ? (
+              <nav
+                aria-label="Breadcrumb"
+                className="mb-4 flex flex-wrap items-baseline gap-2 font-mono text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilters((f) => ({ ...f, mode: "folders", folder: null }))
+                  }
+                  className="text-black/45 underline-offset-4 hover:text-black hover:underline"
+                >
+                  Folders
+                </button>
+                <span aria-hidden className="text-black/25">/</span>
+                <span aria-current="page" className="text-black">
+                  {folderName(folder) ?? "Folder"}
+                </span>
+                <span className="text-[11px] text-black/40">
+                  · {folderCount}{" "}
+                  {folderCount === 1 ? "reference" : "references"}
+                </span>
+              </nav>
+            ) : null}
+            {narrowed ? (
               <div className="mb-4 space-y-1">
                 <p role="status" className={NOTE_CLASS}>
                   {results.matches.length}{" "}
@@ -495,7 +564,6 @@ export function LibraryView() {
                       <span className="sr-only">{describeColorPick(color)}</span>
                     </>
                   ) : null}
-                  {folder ? ` in ${folderName(folder)}` : ""}
                   {results.related.length > 0
                     ? ` · ${results.related.length} related`
                     : ""}
@@ -503,7 +571,7 @@ export function LibraryView() {
                   <button
                     type="button"
                     onClick={() =>
-                      setFilters((f) => ({ ...f, query: "", color: null, folder: null }))
+                      setFilters((f) => ({ ...f, query: "", color: null }))
                     }
                     className="underline underline-offset-4 hover:text-black"
                   >
@@ -608,11 +676,12 @@ export function LibraryView() {
       status={status}
       statusAction={
         // Selecting works on the reference grid, not on parts or the map.
-        ready && !loadError && count > 0 && !inParts && mode !== "map" ? (
+        ready && !loadError && count > 0 && !inParts && mode === "grid" ? (
           <>
             {" · "}
             <button
               type="button"
+              data-keeps-selection
               onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
               className="underline underline-offset-4 hover:text-black"
             >
@@ -623,12 +692,15 @@ export function LibraryView() {
       }
       note={libraryCopy ? <LibraryCopyNote copy={libraryCopy} /> : null}
       floating={
-        selecting && !inParts && mode !== "map" ? (
-          <div className="fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 md:bottom-8">
-            <div className="flex items-center gap-4 rounded-full border border-black/10 bg-white py-1.5 pr-1.5 pl-5 shadow-sm">
+        selecting && !inParts && mode === "grid" ? (
+          <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 md:bottom-8">
+            <div
+              data-keeps-selection
+              className="pointer-events-auto flex items-center gap-4 rounded-full border border-black/10 bg-white py-1.5 pr-1.5 pl-5 shadow-sm"
+            >
               <span className="font-mono text-[11px] tracking-wide">
                 {selectedIds.length === 0
-                  ? "Pick references"
+                  ? (filedNote ?? "Pick references")
                   : `${selectedIds.length} selected`}
               </span>
               {selectedIds.length > 0 ? (
@@ -641,12 +713,23 @@ export function LibraryView() {
                 </button>
               ) : null}
               {selectedIds.length > 0 ? (
+                <AddToFolderMenu
+                  ids={selectedIds}
+                  onDone={(folderName) => {
+                    setFiledNote(
+                      `Added ${selectedIds.length} to “${folderName}”`,
+                    );
+                    setSelectedIds([]);
+                  }}
+                />
+              ) : null}
+              {selectedIds.length > 0 && folder && folder !== "unfiled" ? (
                 <button
                   type="button"
-                  onClick={() => setFolderDialog({ open: true, targetIds: selectedIds })}
+                  onClick={() => void removeFromFolder(selectedIds)}
                   className="font-mono text-[11px] underline underline-offset-4 hover:text-black"
                 >
-                  Move to folder
+                  Remove from folder
                 </button>
               ) : null}
               {selectedIds.length > 0 ? (
@@ -667,7 +750,19 @@ export function LibraryView() {
             </div>
           </div>
         ) : (
-          <UploadDialog />
+          <>
+            {filedNote ? (
+              <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 md:bottom-8">
+                <p
+                  role="status"
+                  className="rounded-full border border-black/10 bg-white px-5 py-3 font-mono text-[11px] tracking-wide shadow-sm"
+                >
+                  {filedNote}
+                </p>
+              </div>
+            ) : null}
+            <UploadDialog />
+          </>
         )
       }
     >
@@ -691,6 +786,9 @@ export function LibraryView() {
         <TileMenu
           at={tileMenu.at}
           title={tileMenu.ref.title}
+          items={tileMenuItems(
+            folders.find((f) => f.id === tileMenu.ref.folderId)?.name ?? null,
+          )}
           onAction={onTileAction}
           onClose={closeTileMenu}
         />

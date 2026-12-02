@@ -1,6 +1,6 @@
 import { formatColorPick, parseColorPick, type ColorPick } from "@/lib/color";
 
-export type LibraryMode = "grid" | "map";
+export type LibraryMode = "grid" | "map" | "folders";
 /** What the search box looks through: the references, or the parts taken out of them. */
 export type LibraryScope = "references" | "parts";
 
@@ -24,7 +24,12 @@ export function readFilters(params: {
   return {
     query: params.get("q") ?? "",
     color: parseColorPick(params.get("color")),
-    mode: params.get("view") === "map" ? "map" : "grid",
+    mode:
+      params.get("view") === "map"
+        ? "map"
+        : params.get("view") === "folders"
+          ? "folders"
+          : "grid",
     scope: params.get("in") === "parts" ? "parts" : "references",
     folder: params.get("folder") || null,
   };
@@ -41,7 +46,7 @@ export function filtersHref({
   if (query.trim()) params.set("q", query);
   if (scope === "parts") params.set("in", "parts");
   if (color) params.set("color", formatColorPick(color));
-  if (mode === "map") params.set("view", "map");
+  if (mode !== "grid") params.set("view", mode);
   if (folder) params.set("folder", folder);
   const search = params.toString();
   return search ? `/?${search}` : "/";

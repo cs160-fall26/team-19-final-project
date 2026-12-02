@@ -42,6 +42,7 @@ export function ReferenceGrid({
         return (
           <li
             key={ref.id}
+            data-keeps-selection
             className="animate-[wml-fade_0.5s_ease_forwards] opacity-0"
             style={{ animationDelay: `${Math.min(index, 18) * 28}ms` }}
             onContextMenu={

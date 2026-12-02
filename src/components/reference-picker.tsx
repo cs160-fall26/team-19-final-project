@@ -43,15 +43,11 @@ export function ReferencePicker({
 
   const folderOptions = useMemo(() => {
     if (folders.length === 0) return [];
-    const unfiled = references.filter((ref) => !ref.folderId).length;
-    return [
-      ...folders.map((f) => ({
-        id: f.id,
-        name: f.name,
-        count: references.filter((ref) => ref.folderId === f.id).length,
-      })),
-      { id: "unfiled", name: "Unfiled", count: unfiled },
-    ];
+    return folders.map((f) => ({
+      id: f.id,
+      name: f.name,
+      count: references.filter((ref) => ref.folderId === f.id).length,
+    }));
   }, [folders, references]);
   const shown = useMemo(
     () => references.filter((ref) => matchesFolder(ref, folder)),

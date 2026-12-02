@@ -93,8 +93,8 @@ export function DetailView({
     targetIds: string[];
   }>({ open: false, targetIds: [] });
   const folderName = ref?.folderId
-    ? (folders.find((f) => f.id === ref.folderId)?.name ?? "Unfiled")
-    : "Unfiled";
+    ? (folders.find((f) => f.id === ref.folderId)?.name ?? "None")
+    : "None";
 
   useEffect(() => {
     if (!copied) return;

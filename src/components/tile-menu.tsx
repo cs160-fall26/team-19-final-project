@@ -1,20 +1,61 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ExternalLink, FolderInput, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { ExternalLink, FolderInput, FolderMinus, Trash2 } from "lucide-react";
 
-export type TileMenuAction = "open" | "move" | "delete";
+export type TileMenuAction = "open" | "move" | "remove" | "delete";
 
-/** The right-click menu for one library tile, placed at the pointer. */
-export function TileMenu({
+export type MenuItem<A extends string> = {
+  action: A;
+  label: string;
+  icon: ReactNode;
+  danger?: boolean;
+};
+
+/**
+ * A library tile's actions. For a photo in a folder, taking it out of the
+ * folder is offered apart from deleting it from the library.
+ */
+export function tileMenuItems(folderName?: string | null): MenuItem<TileMenuAction>[] {
+  return [
+    { action: "open", label: "Open", icon: <ExternalLink className="size-3.5" /> },
+    { action: "move", label: "Move to folder…", icon: <FolderInput className="size-3.5" /> },
+    ...(folderName
+      ? [
+          {
+            action: "remove" as const,
+            label: `Remove from “${folderName}”`,
+            icon: <FolderMinus className="size-3.5" />,
+          },
+        ]
+      : []),
+    {
+      action: "delete",
+      label: folderName ? "Delete from library…" : "Delete…",
+      icon: <Trash2 className="size-3.5" />,
+      danger: true,
+    },
+  ];
+}
+
+const TILE_ITEMS = tileMenuItems();
+
+/**
+ * A right-click menu placed at the pointer: a library tile's by default, or
+ * any other `items`.
+ */
+export function TileMenu<A extends string = TileMenuAction>({
   at,
   title,
+  items = TILE_ITEMS as unknown as MenuItem<A>[],
   onAction,
   onClose,
 }: {
   at: { x: number; y: number };
   title: string;
-  onAction: (action: TileMenuAction) => void;
+  items?: MenuItem<A>[];
+  onAction: (action: A) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -66,25 +107,22 @@ export function TileMenu({
       ref={ref}
       role="menu"
       aria-label={`Actions for ${title}`}
-      className="fixed z-50 w-48 border border-black/10 bg-white p-1 shadow-sm"
+      className="fixed z-50 w-56 border border-black/10 bg-white p-1 shadow-sm"
       style={{ left: position.x, top: position.y }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <p className="truncate px-3 pt-1.5 pb-1 font-mono text-[10px] text-black/40">{title}</p>
-      <button type="button" role="menuitem" className={item} onClick={() => onAction("open")}>
-        <ExternalLink className="size-3.5" /> Open
-      </button>
-      <button type="button" role="menuitem" className={item} onClick={() => onAction("move")}>
-        <FolderInput className="size-3.5" /> Move to folder…
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className={`${item} text-red-600`}
-        onClick={() => onAction("delete")}
-      >
-        <Trash2 className="size-3.5" /> Delete…
-      </button>
+      {items.map((entry) => (
+        <button
+          key={entry.action}
+          type="button"
+          role="menuitem"
+          className={`${item} ${entry.danger ? "text-red-600" : ""}`}
+          onClick={() => onAction(entry.action)}
+        >
+          {entry.icon} {entry.label}
+        </button>
+      ))}
     </div>
   );
 }
