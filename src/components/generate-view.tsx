@@ -17,6 +17,8 @@ import { MentionMenu } from "@/components/mention-menu";
 import { AppNav } from "@/components/app-nav";
 import {
   GenerationProgress,
+  describeWork,
+  type GenerationStep,
   ProgressBar,
   progressFraction,
 } from "@/components/generation-progress";
@@ -128,6 +130,7 @@ export function GenerateView() {
     partial: string;
     revising: boolean;
     startedAt: number;
+    steps: GenerationStep[];
   } | null>(null);
   const [dropping, setDropping] = useState(false);
   const [text, setText] = useState("");
@@ -407,12 +410,23 @@ export function GenerateView() {
     let written = "";
     let lastShown = 0;
     const startedAt = Date.now();
+    // The stages so far, shown when the progress line is opened.
+    let steps: GenerationStep[] = [
+      { text: revising ? "Read your request" : "Sent your references to the model", at: startedAt },
+    ];
+    let lastStage = "";
+    const addStep = (text: string) => {
+      if (text === lastStage) return;
+      lastStage = text;
+      steps = [...steps, { text, at: Date.now() }];
+    };
     setProgress({
       status: revising ? "Working out the changes…" : "Starting the design…",
       chars: 0,
       partial: "",
       revising,
       startedAt,
+      steps,
     });
     try {
       const result = await requestGeneration(
@@ -427,17 +441,20 @@ export function GenerateView() {
         (event) => {
           if (event.type === "restart") {
             written = "";
+            addStep("The edits did not fit the page; rewriting it in full");
             setProgress({
               status: event.text,
               chars: 0,
               partial: "",
               revising: false,
               startedAt,
+              steps,
             });
             return;
           }
           if (event.type === "status") {
-            setProgress((p) => (p ? { ...p, status: event.text } : p));
+            addStep(event.text.replace(/…$/, ""));
+            setProgress((p) => (p ? { ...p, status: event.text, steps } : p));
             return;
           }
           if (event.type !== "text") return;
@@ -447,16 +464,17 @@ export function GenerateView() {
           if (now - lastShown < 900) return;
           lastShown = now;
           const text = written;
-          setProgress((p) =>
-            p
-              ? {
-                  ...p,
-                  status: p.revising ? "Writing the changes…" : "Writing the page…",
-                  chars: text.length,
-                  partial: text,
-                }
-              : p,
-          );
+          setProgress((p) => {
+            if (!p) return p;
+            addStep(describeWork(text, p.revising));
+            return {
+              ...p,
+              status: p.revising ? "Writing the changes…" : "Writing the page…",
+              chars: text.length,
+              partial: text,
+              steps,
+            };
+          });
         },
       );
       const design: DesignMessage = {
