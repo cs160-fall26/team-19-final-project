@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Folder as FolderIcon, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -68,12 +69,21 @@ export function FolderBoard({ onOpen }: { onOpen: (folderId: string) => void }) 
   const boardRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [layout, setLayout] = useState<Layout>(() => loadLayout());
-  const [drag, setDrag] = useState<{
+  /** The card being dragged, once it has moved past the threshold. */
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  // The press in progress. Kept out of state: the card follows the pointer
+  // through its CSS `translate`, set directly once per frame, so dragging
+  // does not re-render the board on every move.
+  const press = useRef<{
     id: string;
+    el: HTMLElement;
     start: Point;
     origin: Point;
-    at: Point;
+    offset: Point;
+    maxX: number;
     moved: boolean;
+    frame: number;
+    stop: () => void;
   } | null>(null);
 
   useLayoutEffect(() => {
@@ -105,66 +115,120 @@ export function FolderBoard({ onOpen }: { onOpen: (folderId: string) => void }) 
     return map;
   }, [references]);
 
-  // Where every card sits: its saved spot (kept on the board), or its grid
-  // spot. Once anything has been moved, folders without a spot go in a row
-  // under everything else, so a new folder never lands on top of another.
+  // Where every card sits: its saved spot, or its grid spot while nothing
+  // has been moved. Once something has, a folder without a spot (a new one)
+  // goes just right of the newest folder, or starts a new row under
+  // everything when that spot is off the board or taken.
   const custom = folders.some((f) => layout[f.id]);
-  let below = 0;
-  if (custom) {
-    for (const f of folders) {
-      const p = layout[f.id];
-      if (p) below = Math.max(below, p.y + cardH + GAP);
-    }
-  }
-  let unplaced = 0;
-  const positions = folders.map((folder, index): Point => {
-    if (drag?.id === folder.id) return drag.at;
+  const placed: Point[] = [];
+  const overlaps = (p: Point) =>
+    placed.some(
+      (q) => Math.abs(q.x - p.x) < cardW + GAP / 2 && Math.abs(q.y - p.y) < cardH + GAP / 2,
+    );
+  const positions: Point[] = [];
+  folders.forEach((folder, index) => {
     const saved = layout[folder.id];
-    if (saved) return { x: Math.min(Math.max(0, saved.x), Math.max(0, width - cardW)), y: Math.max(0, saved.y) };
-    if (!custom) return gridSpot(index);
-    const spot = gridSpot(unplaced++);
-    return { x: spot.x, y: below + spot.y };
+    let at: Point;
+    if (saved) {
+      at = { x: Math.min(Math.max(0, saved.x), Math.max(0, width - cardW)), y: Math.max(0, saved.y) };
+    } else if (!custom) {
+      at = gridSpot(index);
+    } else {
+      const last = positions.at(-1);
+      const right = last ? { x: last.x + cardW + GAP, y: last.y } : { x: 0, y: 0 };
+      if (last && right.x + cardW <= width + 1 && !overlaps(right)) {
+        at = right;
+      } else {
+        const bottom = placed.reduce((max, q) => Math.max(max, q.y + cardH + GAP), 0);
+        at = { x: 0, y: bottom };
+      }
+    }
+    positions.push(at);
+    placed.push(at);
   });
   const height = Math.max(cardH, ...positions.map((p) => p.y + cardH)) + GAP;
 
-  function onPointerDown(e: React.PointerEvent, folder: Folder, at: Point) {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ id: folder.id, start: { x: e.clientX, y: e.clientY }, origin: at, at, moved: false });
-  }
-
-  function onPointerMove(e: React.PointerEvent) {
-    if (!drag) return;
-    const dx = e.clientX - drag.start.x;
-    const dy = e.clientY - drag.start.y;
-    const moved = drag.moved || Math.hypot(dx, dy) > DRAG_THRESHOLD;
-    if (!moved) return;
-    setDrag({
-      ...drag,
-      moved,
-      at: {
-        x: Math.min(Math.max(0, drag.origin.x + dx), Math.max(0, width - cardW)),
-        y: Math.max(0, drag.origin.y + dy),
+  function onPointerDown(e: React.PointerEvent<HTMLElement>, folder: Folder, at: Point) {
+    if (e.button !== 0 || e.ctrlKey || press.current) return;
+    const el = e.currentTarget;
+    const onMove = (ev: PointerEvent) => {
+      const p = press.current;
+      if (!p) return;
+      // The button came up somewhere this page never heard about.
+      if (ev.buttons === 0) return finish(true);
+      const dx = ev.clientX - p.start.x;
+      const dy = ev.clientY - p.start.y;
+      if (!p.moved) {
+        if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
+        p.moved = true;
+        p.el.style.transition = "none";
+        setDraggingId(p.id);
+      }
+      p.offset = {
+        x: Math.min(Math.max(-p.origin.x, dx), p.maxX - p.origin.x),
+        y: Math.max(-p.origin.y, dy),
+      };
+      if (!p.frame) {
+        p.frame = requestAnimationFrame(() => {
+          p.frame = 0;
+          p.el.style.translate = `${p.offset.x}px ${p.offset.y}px`;
+        });
+      }
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onCancel);
+    press.current = {
+      id: folder.id,
+      el,
+      start: { x: e.clientX, y: e.clientY },
+      origin: at,
+      offset: { x: 0, y: 0 },
+      maxX: Math.max(0, width - cardW),
+      moved: false,
+      frame: 0,
+      stop: () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("blur", onCancel);
       },
-    });
+    };
   }
 
-  function onPointerUp(folder: Folder) {
-    if (!drag) return;
-    const { moved, at } = drag;
-    setDrag(null);
-    if (!moved) {
-      onOpen(folder.id);
+  /** Ends the press: a click opens the folder, a drag pins it where it was let go. */
+  function finish(keep: boolean) {
+    const p = press.current;
+    if (!p) return;
+    press.current = null;
+    p.stop();
+    if (p.frame) cancelAnimationFrame(p.frame);
+    if (!p.moved) {
+      if (keep) onOpen(p.id);
       return;
     }
+    const at = { x: p.origin.x + p.offset.x, y: p.origin.y + p.offset.y };
     // Pin every card where it is now, so moving one never shifts the rest.
     const next: Layout = {};
     folders.forEach((f, i) => {
-      next[f.id] = f.id === folder.id ? at : positions[i];
+      next[f.id] = f.id === p.id && keep ? at : positions[i];
     });
-    setLayout(next);
+    // Commit the new spot before dropping the offset, so the card never
+    // jumps back for a frame.
+    flushSync(() => {
+      setLayout(next);
+      setDraggingId(null);
+    });
+    p.el.style.translate = "";
+    p.el.style.transition = "";
     saveLayout(next);
   }
+
+  // A drag in progress ends with the board.
+  useEffect(() => () => press.current?.stop(), []);
 
   function onMenuAction(action: FolderAction) {
     if (!menu) return;
@@ -223,17 +287,14 @@ export function FolderBoard({ onOpen }: { onOpen: (folderId: string) => void }) 
           ? folders.map((folder, index) => {
               const at = positions[index];
               const inside = byFolder.get(folder.id) ?? [];
-              const dragging = drag?.id === folder.id && drag.moved;
+              const dragging = draggingId === folder.id;
               return (
                 <div
                   key={folder.id}
                   onPointerDown={(e) => onPointerDown(e, folder, at)}
-                  onPointerMove={onPointerMove}
-                  onPointerUp={() => onPointerUp(folder)}
-                  onPointerCancel={() => setDrag(null)}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    setDrag(null);
+                    finish(false);
                     const box = e.currentTarget.getBoundingClientRect();
                     const fromKeys = e.clientX === 0 && e.clientY === 0;
                     setMenu({
