@@ -1218,15 +1218,11 @@ export function GenerateView() {
         <ReferencePicker
           open
           onOpenChange={setPickerOpen}
-          selectedIds={attached.filter(
-            (id) => !pasted.some((p) => p.id === id) && !isPartAttachment(id),
-          )}
-          // The picker only covers library references; keep pasted images and parts attached.
+          selectedIds={attached.filter((id) => !pasted.some((p) => p.id === id))}
+          // The picker covers the library and its parts; keep pasted images attached.
           onDone={(ids) =>
             setAttached([
-              ...attached.filter(
-                (id) => pasted.some((p) => p.id === id) || isPartAttachment(id),
-              ),
+              ...attached.filter((id) => pasted.some((p) => p.id === id)),
               ...ids,
             ])
           }
