@@ -44,24 +44,23 @@ export function CitySpread({
     };
   }, [onClose]);
 
-  // Links from this city, grouped by the city at the other end.
+  // The photos elsewhere that this city's photos link to, by their city.
   const elsewhere = useMemo(() => {
     const refOf = new Map<string, DesignReference>();
     for (const c of cities) for (const r of c.refs) refOf.set(r.id, r);
-    const groups = new Map<string, { city: City; pairs: [DesignReference, DesignReference][] }>();
+    const groups = new Map<string, { city: City; photos: Map<string, DesignReference> }>();
     for (const link of links) {
-      const here = link.from === city ? link.a : link.to === city ? link.b : null;
-      if (!here) continue;
+      if (link.from !== city && link.to !== city) continue;
       const other = link.from === city ? link.to : link.from;
-      const there = link.from === city ? link.b : link.a;
-      const a = refOf.get(here);
-      const b = refOf.get(there);
-      if (!a || !b) continue;
-      const group = groups.get(other.id) ?? { city: other, pairs: [] };
-      group.pairs.push([a, b]);
+      const there = refOf.get(link.from === city ? link.b : link.a);
+      if (!there) continue;
+      const group = groups.get(other.id) ?? { city: other, photos: new Map() };
+      group.photos.set(there.id, there);
       groups.set(other.id, group);
     }
-    return [...groups.values()].sort((x, y) => y.pairs.length - x.pairs.length);
+    return [...groups.values()]
+      .map((g) => ({ city: g.city, photos: [...g.photos.values()] }))
+      .sort((x, y) => y.photos.length - x.photos.length);
   }, [city, cities, links]);
 
   return (
@@ -120,7 +119,7 @@ export function CitySpread({
             <p className="font-mono text-[10px] tracking-[0.14em] text-black/45 uppercase">
               {MODE_WORDS[mode]} · elsewhere
             </p>
-            {elsewhere.map(({ city: other, pairs }) => (
+            {elsewhere.map(({ city: other, photos }) => (
               <div key={other.id} className="space-y-4">
                 <button
                   type="button"
@@ -129,12 +128,10 @@ export function CitySpread({
                 >
                   {other.name} →
                 </button>
-                <ul className="flex flex-wrap gap-6">
-                  {pairs.map(([a, b]) => (
-                    <li key={`${a.id}-${b.id}`} className="flex items-center gap-2">
-                      <PairPhoto refItem={a} />
-                      <span aria-hidden className="h-px w-6 bg-black/30" />
-                      <PairPhoto refItem={b} />
+                <ul className="flex flex-wrap gap-3">
+                  {photos.map((photo) => (
+                    <li key={photo.id}>
+                      <PairPhoto refItem={photo} />
                     </li>
                   ))}
                 </ul>
