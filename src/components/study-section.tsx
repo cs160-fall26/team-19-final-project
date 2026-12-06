@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { LimeCta } from "@/components/lime-cta";
 import { kindOf, PartCard } from "@/components/part-card";
 import { formatDate } from "@/lib/format";
+import { partAttachmentId, stashReferencesForGenerate } from "@/lib/generation";
 import {
   loadStudy,
   loadStudySource,
@@ -57,6 +59,7 @@ function PartDetail({
   part: StudyPart;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const panel = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<"file" | "function" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -225,6 +228,17 @@ function PartDetail({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            // Opens Generate with this part attached, as a library selection does.
+            stashReferencesForGenerate([partAttachmentId({ id: part.id, reference: { id } })]);
+            router.push("/generate");
+          }}
+          className={`${TEXT_LINK} font-medium`}
+        >
+          Use in Generate
+        </button>
         {part.format === "image" ? (
           <a href={part.image} target="_blank" rel="noreferrer" className={TEXT_LINK}>
             Open the picture

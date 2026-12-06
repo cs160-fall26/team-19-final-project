@@ -30,7 +30,11 @@ import { useReferences } from "@/components/references-provider";
 import {
   chatPastedImages,
   chatReferenceIds,
+  generationPart,
   imageFileToPasted,
+  isPartAttachment,
+  loadPartMarkup,
+  partAttachmentId,
   requestGeneration,
   resolveReference,
   takeStashedReferences,
@@ -48,7 +52,15 @@ import {
   sendEditorKey,
   withEditor,
 } from "@/lib/design-editor";
-import { mentionAt, rankMentions, type MentionMatch } from "@/lib/mention-search";
+import {
+  isPartMention,
+  mentionAt,
+  rankMentions,
+  rankPartMentions,
+  type MentionItem,
+} from "@/lib/mention-search";
+import type { LibraryPart } from "@/lib/study";
+import { useParts } from "@/lib/use-parts";
 import { useRelated } from "@/lib/use-related";
 import type {
   Chat,
@@ -158,19 +170,35 @@ export function GenerateView() {
   const [mentionIndex, setMentionIndex] = useState(0);
   // Closeness in meaning, asked of the server once the query has 2+ letters.
   const mentionRelated = useRelated(mention?.query ?? "");
-  const mentionItems = useMemo(
+  // Parts from deep analyses can be attached like references.
+  const partsLoad = useParts(true);
+  const libraryParts = useMemo(
+    () => (partsLoad.status === "done" ? partsLoad.parts : []),
+    [partsLoad],
+  );
+  const partById = useMemo(
+    () => new Map(libraryParts.map((part) => [partAttachmentId(part), part])),
+    [libraryParts],
+  );
+  const getPart = (id: string): LibraryPart | undefined => partById.get(id);
+  const mentionItems = useMemo<MentionItem[]>(
     () =>
       mention
-        ? rankMentions(
-            references,
-            mention.query,
-            mentionRelated.status === "done"
-              ? mentionRelated.results.map((r) => r.id)
-              : [],
-          ).slice(0, 50)
+        ? [
+            ...rankMentions(
+              references,
+              mention.query,
+              mentionRelated.status === "done"
+                ? mentionRelated.results.map((r) => r.id)
+                : [],
+            ).slice(0, 50),
+            ...rankPartMentions(libraryParts, mention.query).slice(0, 20),
+          ]
         : [],
-    [mention, references, mentionRelated],
+    [mention, references, mentionRelated, libraryParts],
   );
+  const mentionId = (item: MentionItem) =>
+    isPartMention(item) ? partAttachmentId(item.part) : item.ref.id;
 
   /** Re-reads the mention at the caret after typing or moving the caret. */
   function syncMention(el: HTMLTextAreaElement) {
@@ -181,15 +209,16 @@ export function GenerateView() {
     });
   }
 
-  /** Puts "@Title " in place of the typed mention and attaches the reference. */
-  function chooseMention({ ref }: MentionMatch) {
+  /** Puts "@Title " in place of the typed mention and attaches the reference or part. */
+  function chooseMention(item: MentionItem) {
     const el = textareaRef.current;
     if (!el || !mention) return;
     const caret = el.selectionStart;
-    const inserted = `@${ref.title} `;
+    const inserted = `@${isPartMention(item) ? item.part.name : item.ref.title} `;
     const next = text.slice(0, mention.start) + inserted + text.slice(caret);
     setText(next.slice(0, 2000));
-    setAttached((prev) => (prev.includes(ref.id) ? prev : [...prev, ref.id]));
+    const id = mentionId(item);
+    setAttached((prev) => (prev.includes(id) ? prev : [...prev, id]));
     setMention(null);
     const at = mention.start + inserted.length;
     requestAnimationFrame(() => {
@@ -230,7 +259,7 @@ export function GenerateView() {
     () => [...chatPastedImages({ messages }), ...pasted],
     [messages, pasted],
   );
-  const lookup = (id: string) => resolveReference(id, getById, knownPasted);
+  const lookup = (id: string) => resolveReference(id, getById, knownPasted, getPart);
 
   // The empty box suggests things to try, a different one every few seconds,
   // so the @ mention and pasting show up where they are used.
@@ -275,9 +304,10 @@ export function GenerateView() {
   const sourceImages = useMemo(
     () =>
       chatRefIds.map(
-        (id) => resolveReference(id, getById, knownPasted)?.image ?? "",
+        (id) =>
+          resolveReference(id, getById, knownPasted, (x) => partById.get(x))?.image ?? "",
       ),
-    [chatRefIds, getById, knownPasted],
+    [chatRefIds, getById, knownPasted, partById],
   );
   const [embedded, setEmbedded] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -299,8 +329,23 @@ export function GenerateView() {
       ),
     [sourceImages, embedded],
   );
+  // A part's own SVG goes where the design asks for it, read once per part.
+  const [partMarkup, setPartMarkup] = useState<Record<string, string>>({});
+  useEffect(() => {
+    for (const id of chatRefIds) {
+      const part = partById.get(id);
+      if (!part || partMarkup[id] !== undefined) continue;
+      void loadPartMarkup(part).then((markup) => {
+        if (markup) setPartMarkup((prev) => ({ ...prev, [id]: markup }));
+      });
+    }
+  }, [chatRefIds, partById, partMarkup]);
+  const chatParts = useMemo(
+    () => chatRefIds.map((id) => partMarkup[id] ?? ""),
+    [chatRefIds, partMarkup],
+  );
   const render = (design: DesignMessage) =>
-    withReferenceImages(design.html, chatImages);
+    withReferenceImages(design.html, chatImages, chatParts);
   const numberOf = (id: string) => {
     const i = chatRefIds.indexOf(id);
     return i === -1 ? chatRefIds.length + attached.indexOf(id) + 1 : i + 1;
@@ -312,7 +357,9 @@ export function GenerateView() {
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
-    const handed = takeStashedReferences().filter((id) => getById(id));
+    const handed = takeStashedReferences().filter(
+      (id) => getById(id) || isPartAttachment(id),
+    );
     /* eslint-disable react-hooks/set-state-in-effect -- one-time setup once storage has loaded */
     if (handed.length > 0) {
       setAttached(handed);
@@ -437,12 +484,12 @@ export function GenerateView() {
     try {
       refs = await Promise.all(
         chatReferenceIds(current).map(async (id) => {
-          const ref = resolveReference(id, getById, allPasted);
+          const ref = resolveReference(id, getById, allPasted, getPart);
           if (!ref) {
             // Keeps later references at their numbers.
             return { title: "Missing reference", semantic: "", labels: [], palette: [] };
           }
-          const { image, title, semantic, labels, palette, note } = ref;
+          const { image, title, semantic, labels, palette, note, part } = ref;
           const send = !(previous && seenBefore.has(id));
           return {
             // Library images are URLs; the model needs the picture itself.
@@ -452,6 +499,7 @@ export function GenerateView() {
             labels,
             palette,
             note,
+            part: part ? generationPart(part, await loadPartMarkup(part)) : undefined,
           };
         }),
       );
@@ -624,7 +672,7 @@ export function GenerateView() {
     if (!active) return;
     try {
       await navigator.clipboard.writeText(
-        await withEmbeddedImages(active.html, chatImages),
+        await withEmbeddedImages(active.html, chatImages, chatParts),
       );
       setCopied(true);
     } catch {
@@ -635,7 +683,7 @@ export function GenerateView() {
   async function download() {
     if (!active) return;
     // Images are embedded so the file works on its own.
-    const html = await withEmbeddedImages(active.html, chatImages).catch(() =>
+    const html = await withEmbeddedImages(active.html, chatImages, chatParts).catch(() =>
       render(active),
     );
     const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -777,11 +825,12 @@ export function GenerateView() {
                                 <img
                                   src={ref?.image ?? ""}
                                   alt={ref?.title ?? "Missing reference"}
-                                  className="size-11 bg-[#e8e8e8] object-cover"
+                                  className={`size-11 ${ref?.part ? "bg-[#ececec] object-contain p-1" : "bg-[#e8e8e8] object-cover"}`}
                                 />
                                 <span className="absolute top-0 left-0 bg-[#CCFF00] px-1 font-mono text-[9px] leading-3.5 font-medium">
                                   {numberOf(id)}
                                 </span>
+                                {ref?.part ? <PartTag part={ref.part} /> : null}
                               </span>
                             );
                           })}
@@ -867,13 +916,20 @@ export function GenerateView() {
                       className="flex items-center gap-1.5 border border-black/12 bg-[#f6f6f6] py-1 pr-1 pl-1"
                       title={ref.title}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={ref.image}
-                        alt=""
-                        className="size-6 object-cover"
-                      />
+                      <span className="relative">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={ref.image}
+                          alt=""
+                          className={`size-6 ${ref.part ? "bg-[#e4e4e4] object-contain p-px" : "object-cover"}`}
+                        />
+                      </span>
                       <span className="font-mono text-[10px]">#{numberOf(id)}</span>
+                      {ref.part ? (
+                        <span className="bg-black px-1 font-mono text-[8px] leading-3.5 tracking-wide text-white">
+                          {ref.part.format === "svg" ? "SVG" : "PART"}
+                        </span>
+                      ) : null}
                       <span className="max-w-24 truncate font-mono text-[10px] text-black/55">
                         {ref.title}
                       </span>
@@ -955,7 +1011,7 @@ export function GenerateView() {
                 aria-autocomplete="list"
                 aria-activedescendant={
                   mention && mentionItems[mentionIndex]
-                    ? `mention-${mentionItems[mentionIndex].ref.id}`
+                    ? `mention-${mentionId(mentionItems[mentionIndex])}`
                     : undefined
                 }
                 onPaste={(e) => {
@@ -1131,7 +1187,7 @@ export function GenerateView() {
             {busy && progress && !progress.revising && progress.partial ? (
               // A new page renders as it is written; browsers draw unfinished HTML fine.
               <DesignFrame
-                html={withReferenceImages(progress.partial, chatImages)}
+                html={withReferenceImages(progress.partial, chatImages, chatParts)}
                 title="Design in progress"
                 className="absolute inset-0 size-full border-0 bg-white"
               />
@@ -1162,16 +1218,29 @@ export function GenerateView() {
         <ReferencePicker
           open
           onOpenChange={setPickerOpen}
-          selectedIds={attached.filter((id) => !pasted.some((p) => p.id === id))}
-          // The picker only covers the library; keep pasted images attached.
+          selectedIds={attached.filter(
+            (id) => !pasted.some((p) => p.id === id) && !isPartAttachment(id),
+          )}
+          // The picker only covers library references; keep pasted images and parts attached.
           onDone={(ids) =>
             setAttached([
-              ...attached.filter((id) => pasted.some((p) => p.id === id)),
+              ...attached.filter(
+                (id) => pasted.some((p) => p.id === id) || isPartAttachment(id),
+              ),
               ...ids,
             ])
           }
         />
       ) : null}
     </div>
+  );
+}
+
+/** The corner tag on a part's thumbnail in a sent message: SVG, or PART for a picture-only part. */
+function PartTag({ part }: { part: LibraryPart }) {
+  return (
+    <span className="absolute right-0 bottom-0 bg-black px-0.5 font-mono text-[8px] leading-3 tracking-wide text-white">
+      {part.format === "svg" ? "SVG" : "PART"}
+    </span>
   );
 }

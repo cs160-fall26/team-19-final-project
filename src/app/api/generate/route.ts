@@ -1,4 +1,9 @@
-import { referenceImageToken, type GenerationEvent } from "@/lib/generation";
+import {
+  referenceImageToken,
+  referencePartToken,
+  type GenerationEvent,
+  type GenerationPart,
+} from "@/lib/generation";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "google/gemini-4-hydrogen";
@@ -48,7 +53,43 @@ type ReferenceInput = {
   labels: string[];
   palette: string[];
   note?: string;
+  part?: GenerationPart;
 };
+
+const USES = ["place", "fill", "follow"];
+
+function isPart(value: unknown): value is GenerationPart {
+  if (!value || typeof value !== "object") return false;
+  const part = value as Record<string, unknown>;
+  return (
+    isText(part.from, 200) &&
+    typeof part.useAs === "string" &&
+    USES.includes(part.useAs) &&
+    isText(part.use, 1000) &&
+    typeof part.placeable === "boolean" &&
+    (part.viewBox === undefined || isText(part.viewBox, 64)) &&
+    isStringList(part.variables)
+  );
+}
+
+/** How the model may use a part, by what the deep analysis said it is for. */
+const PART_USE: Record<GenerationPart["useAs"], string> = {
+  place: "It is a graphic to place in the design.",
+  fill: "It is a container to fill: use it as a frame, panel or background and put the design's content inside it.",
+  follow: "It is an arrangement to follow: lay the design's elements out the way it does.",
+};
+
+function partNotes(part: GenerationPart, n: number): string {
+  return [
+    `This reference is a part that a deep analysis took from the photo “${part.from}”. ${PART_USE[part.useAs]}`,
+    part.use ? `How it is meant to be used: ${part.use}` : "",
+    part.placeable
+      ? `To put the part itself into the design as live SVG, write ${referencePartToken(n)} exactly where its <svg> element should go, as the only content of an element you size and position, e.g. <div data-layer="short name" style="width:240px">${referencePartToken(n)}</div>. It is replaced by the part's own SVG${part.viewBox ? ` (viewBox "${part.viewBox}")` : ""}, which fills its container's width. Prefer this to redrawing the part, and never copy its SVG out yourself.${part.variables.length ? ` Recolour it by setting ${part.variables.join(", ")} on its container.` : ""}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 function isReference(value: unknown): value is ReferenceInput {
   if (!value || typeof value !== "object") return false;
@@ -62,7 +103,8 @@ function isReference(value: unknown): value is ReferenceInput {
     isText(ref.semantic, MAX_TEXT) &&
     isStringList(ref.labels) &&
     isStringList(ref.palette) &&
-    (ref.note === undefined || isText(ref.note, 500))
+    (ref.note === undefined || isText(ref.note, 500)) &&
+    (ref.part === undefined || isPart(ref.part))
   );
 }
 
@@ -206,6 +248,7 @@ export async function POST(request: Request) {
       ref.labels.length ? `Labels: ${ref.labels.join(", ")}` : "",
       ref.palette.length ? `Palette: ${ref.palette.join(", ")}` : "",
       ref.note ? `What the designer wanted from it: ${ref.note}` : "",
+      ref.part ? partNotes(ref.part, n) : "",
       ref.image
         ? `Its image (use ${referenceImageToken(n)} to place it):`
         : `Place its image with ${referenceImageToken(n)}; it is already in the current design where used.`,

@@ -94,6 +94,8 @@ export function SearchControls({
         <div
           role="group"
           aria-label="Search in"
+          // Switching keeps a selection, so references and parts can be picked together.
+          data-keeps-selection
           className="flex shrink-0 items-center gap-4 border-l border-black/15 pl-4 font-mono text-[11px] tracking-wide"
         >
           {SCOPES.map((option) => (
@@ -112,10 +114,19 @@ export function SearchControls({
 
       <div
         className={
-          scope === "parts" ? "hidden" : "flex flex-wrap items-center gap-x-8 gap-y-3"
+          scope === "parts" && !selectButton
+            ? "hidden"
+            : "flex flex-wrap items-center gap-x-8 gap-y-3"
         }
       >
-        <div className="flex min-w-[min(100%,18rem)] flex-1 items-center gap-3">
+        {/* Parts have no colour or map, so only Select stays for them. */}
+        <div
+          className={
+            scope === "parts"
+              ? "hidden"
+              : "flex min-w-[min(100%,18rem)] flex-1 items-center gap-3"
+          }
+        >
           <span className="font-mono text-[10px] tracking-[0.14em] text-black/45 uppercase">
             Colour
           </span>
@@ -155,17 +166,21 @@ export function SearchControls({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className={`flex items-center gap-4 ${scope === "parts" ? "ml-auto" : ""}`}>
         {selectButton ? (
           <>
             {selectButton}
-            <span aria-hidden className="h-3 w-px bg-black/15" />
+            {scope === "parts" ? null : <span aria-hidden className="h-3 w-px bg-black/15" />}
           </>
         ) : null}
         <div
           role="group"
           aria-label="View"
-          className="flex items-center gap-4 font-mono text-[11px] tracking-wide"
+          className={
+            scope === "parts"
+              ? "hidden"
+              : "flex items-center gap-4 font-mono text-[11px] tracking-wide"
+          }
         >
           {MODES.map((option) => (
             <button

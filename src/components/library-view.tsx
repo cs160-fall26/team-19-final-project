@@ -46,7 +46,11 @@ import {
   rememberLibraryHref,
   type LibraryFilters,
 } from "@/lib/library-url";
-import { stashReferencesForGenerate } from "@/lib/generation";
+import {
+  isPartAttachment,
+  partAttachmentId,
+  stashReferencesForGenerate,
+} from "@/lib/generation";
 import { searchableParts, type SearchablePart } from "@/lib/part-search";
 import {
   completeWith,
@@ -253,6 +257,16 @@ type PartResults = {
   corrections: TextSearch["corrections"];
 };
 
+/** "2 references · 3 parts", or just one of them. */
+function describeSelection(references: number, parts: number): string {
+  return [
+    references ? `${references} ${references === 1 ? "reference" : "references"}` : "",
+    parts ? `${parts} ${parts === 1 ? "part" : "parts"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function findParts(parts: SearchablePart[], query: string): PartResults {
   const searching = wordsOf(query).length > 0;
   if (!searching) {
@@ -399,10 +413,17 @@ export function LibraryView() {
   );
   // Tiles in the order shown, for ⇧-click ranges and ⌘A.
   const visibleIds = useMemo(
-    () => [...results.matches, ...results.related].map(({ ref }) => ref.id),
-    [results],
+    () =>
+      inParts
+        ? partResults.tiles.map(({ part }) => partAttachmentId(part))
+        : [...results.matches, ...results.related].map(({ ref }) => ref.id),
+    [inParts, partResults, results],
   );
-  const canSelect = mode === "grid" && !inParts;
+  // Parts show in any view but Folders; references only in the grid.
+  const canSelect = mode !== "folders" && (inParts || mode === "grid");
+  // A selection can hold both: folders and deleting are for references only.
+  const selectedRefIds = selectedIds.filter((id) => !isPartAttachment(id));
+  const selectedPartCount = selectedIds.length - selectedRefIds.length;
 
   /** Toggles one tile, or with ⇧ adds every tile from the last pick to it. */
   function toggleSelect(id: string, { shift }: SelectKeys) {
@@ -563,7 +584,7 @@ export function LibraryView() {
                   ))}
                 </div>
                 {partResults.tiles.length > 0 ? (
-                  <PartGrid tiles={partResults.tiles} />
+                  <PartGrid tiles={partResults.tiles} selection={selection} />
                 ) : (
                   <p className="py-16 text-center font-mono text-xs text-black/50">
                     No part matches “{searched.trim()}”.
@@ -703,7 +724,7 @@ export function LibraryView() {
       status={status}
       note={libraryCopy ? <LibraryCopyNote copy={libraryCopy} /> : null}
       floating={
-        selecting && !inParts && mode === "grid" ? (
+        selecting && canSelect ? (
           <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 md:bottom-8">
             <div
               data-keeps-selection
@@ -711,8 +732,8 @@ export function LibraryView() {
             >
               <span className="font-mono text-[11px] tracking-wide">
                 {selectedIds.length === 0
-                  ? (filedNote ?? "Pick references")
-                  : `${selectedIds.length} selected`}
+                  ? (filedNote ?? (inParts ? "Pick parts" : "Pick references"))
+                  : describeSelection(selectedRefIds.length, selectedPartCount)}
               </span>
               {selectedIds.length > 0 ? (
                 <button
@@ -723,30 +744,30 @@ export function LibraryView() {
                   Clear
                 </button>
               ) : null}
-              {selectedIds.length > 0 ? (
+              {selectedRefIds.length > 0 ? (
                 <AddToFolderMenu
-                  ids={selectedIds}
+                  ids={selectedRefIds}
                   onDone={(folderName) => {
                     setFiledNote(
-                      `Added ${selectedIds.length} to “${folderName}”`,
+                      `Added ${selectedRefIds.length} to “${folderName}”`,
                     );
                     setSelectedIds([]);
                   }}
                 />
               ) : null}
-              {selectedIds.length > 0 && folder && folder !== "unfiled" ? (
+              {selectedRefIds.length > 0 && !inParts && folder && folder !== "unfiled" ? (
                 <button
                   type="button"
-                  onClick={() => void removeFromFolder(selectedIds)}
+                  onClick={() => void removeFromFolder(selectedRefIds)}
                   className="font-mono text-[11px] underline underline-offset-4 hover:text-black"
                 >
                   Remove from folder
                 </button>
               ) : null}
-              {selectedIds.length > 0 ? (
+              {selectedRefIds.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setDeleteIds(selectedIds)}
+                  onClick={() => setDeleteIds(selectedRefIds)}
                   className="font-mono text-[11px] text-red-600 underline underline-offset-4 hover:text-red-700"
                 >
                   Delete

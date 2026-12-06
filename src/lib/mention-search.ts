@@ -1,4 +1,5 @@
 import { normalize, searchReferences } from "@/lib/search";
+import type { LibraryPart } from "@/lib/study";
 import type { DesignReference } from "@/lib/types";
 
 /**
@@ -57,6 +58,36 @@ function nameScore(name: string, query: string): number {
 }
 
 export type MentionMatch = { ref: DesignReference; reason: "recent" | "name" | "content" | "meaning" };
+
+/** A part in the @ list, under the references. */
+export type PartMention = { part: LibraryPart; reason: "recent" | "name" | "content" };
+
+export type MentionItem = MentionMatch | PartMention;
+
+export const isPartMention = (item: MentionItem): item is PartMention => "part" in item;
+
+/**
+ * Ranks parts for an @ mention: by their name, then by their keywords and the
+ * title of the photo they came from. With nothing typed, newest first.
+ */
+export function rankPartMentions(parts: LibraryPart[], query: string): PartMention[] {
+  // Listed newest reference first already.
+  if (!query.trim()) return parts.map((part) => ({ part, reason: "recent" }));
+  return parts
+    .map((part, order) => ({
+      part,
+      order,
+      name: nameScore(part.name, query),
+      content: Math.max(
+        0,
+        ...part.keywords.map((keyword) => nameScore(keyword, query)),
+        nameScore(part.reference.title, query) * 0.8,
+      ),
+    }))
+    .filter((m) => m.name > 0 || m.content > 0)
+    .sort((a, b) => b.name - a.name || b.content - a.content || a.order - b.order)
+    .map((m) => ({ part: m.part, reason: m.name > 0 ? "name" : "content" }));
+}
 
 export function rankMentions(
   references: DesignReference[],

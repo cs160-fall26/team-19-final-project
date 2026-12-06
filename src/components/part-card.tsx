@@ -23,12 +23,15 @@ export function kindOf(part: StudyPart) {
 export function PartCard({
   part,
   active,
+  selected,
   matched = [],
   from,
 }: {
   part: StudyPart;
   /** True while this part's details are open below the tiles. */
   active?: boolean;
+  /** True when it is picked in a selection. */
+  selected?: boolean;
   /** The keywords a search matched; they are shown first and darker. */
   matched?: string[];
   /** The title of the reference the part came from, when the tile is shown away from it. */
@@ -38,7 +41,7 @@ export function PartCard({
   return (
     <>
       <span
-        className={`flex aspect-[4/3] items-center justify-center bg-[#e8e8e8] p-3 ring-black group-focus-visible:ring-2 ${active ? "ring-1" : ""}`}
+        className={`flex aspect-[4/3] items-center justify-center bg-[#e8e8e8] p-3 ring-black group-focus-visible:ring-2 ${selected ? "ring-2 ring-offset-2 ring-offset-[#f4f4f4]" : active ? "ring-1" : ""}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
