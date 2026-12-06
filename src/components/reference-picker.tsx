@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import { LimeCta } from "@/components/lime-cta";
 import { useReferences } from "@/components/references-provider";
 import { isPartAttachment, partAttachmentId, referenceImage } from "@/lib/generation";
 import { matchesFolder } from "@/lib/library-url";
+import type { LibraryPart } from "@/lib/study";
 import { useParts } from "@/lib/use-parts";
 
 type ReferencePickerProps = {
@@ -24,7 +25,23 @@ type ReferencePickerProps = {
   onDone: (ids: string[]) => void;
 };
 
-/** Multi-select over the whole library: its references, and the parts deep analyses took from them. */
+function CheckDot({ on, small }: { on: boolean; small?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`absolute flex items-center justify-center rounded-full border ${small ? "top-1 left-1 size-4" : "top-1.5 left-1.5 size-5"} ${on ? "border-black bg-[#CCFF00]" : "border-white bg-black/25"}`}
+    >
+      {on ? <Check className={small ? "size-2.5" : "size-3"} strokeWidth={2.5} /> : null}
+    </span>
+  );
+}
+
+/**
+ * Multi-select over the whole library. A photo that a deep analysis has
+ * studied has a button in its corner that opens its parts into the grid
+ * spots right after it, moving the photos that follow along. Hovering a part
+ * rings the photo it came from.
+ */
 export function ReferencePicker({
   open,
   onOpenChange,
@@ -35,10 +52,26 @@ export function ReferencePicker({
   const [picked, setPicked] = useState<string[]>(selectedIds);
   const [folder, setFolder] = useState<string | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
-  const [tab, setTab] = useState<"references" | "parts">("references");
+  /** Photos whose parts are open; those with a part already attached start open. */
+  const [expanded, setExpanded] = useState<string[]>(() => [
+    ...new Set(
+      selectedIds.filter(isPartAttachment).map((id) => id.slice("part:".length).split("/")[0]),
+    ),
+  ]);
+  /** The photo whose part is under the pointer. */
+  const [hoveredFrom, setHoveredFrom] = useState<string | null>(null);
   const partsLoad = useParts(open);
-  const parts = partsLoad.status === "done" ? partsLoad.parts : [];
   const pickedRefIds = picked.filter((id) => !isPartAttachment(id));
+  const pickedParts = picked.length - pickedRefIds.length;
+
+  const partsByRef = useMemo(() => {
+    const map = new Map<string, LibraryPart[]>();
+    if (partsLoad.status !== "done") return map;
+    for (const part of partsLoad.parts) {
+      map.set(part.reference.id, [...(map.get(part.reference.id) ?? []), part]);
+    }
+    return map;
+  }, [partsLoad]);
 
   function toggle(id: string) {
     setPicked((prev) =>
@@ -58,6 +91,14 @@ export function ReferencePicker({
     () => references.filter((ref) => matchesFolder(ref, folder)),
     [references, folder],
   );
+  const shownIds = useMemo(
+    () =>
+      shown.flatMap((ref) => [
+        ref.id,
+        ...(partsByRef.get(ref.id) ?? []).map((part) => partAttachmentId(part)),
+      ]),
+    [shown, partsByRef],
+  );
 
   return (
     <Dialog
@@ -69,91 +110,12 @@ export function ReferencePicker({
         <DialogHeader>
           <DialogTitle className="font-sans text-xl">Attach references</DialogTitle>
           <DialogDescription className="font-mono text-xs text-black/55">
-            Pick as many as you like, from either tab. They go with your next message.
+            Pick photos, or the parts a deep analysis took from them. They go
+            with your next message.
           </DialogDescription>
         </DialogHeader>
 
-        <div
-          role="group"
-          aria-label="Attach from"
-          className="flex items-center gap-4 border-b border-black/10 pb-3 font-mono text-[11px] tracking-wide"
-        >
-          {(["references", "parts"] as const).map((option) => {
-            const count = picked.filter((id) =>
-              option === "parts" ? isPartAttachment(id) : !isPartAttachment(id),
-            ).length;
-            return (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={tab === option}
-                onClick={() => setTab(option)}
-                className="text-black/45 capitalize underline-offset-4 hover:text-black aria-pressed:text-black aria-pressed:underline"
-              >
-                {option}
-                {count > 0 ? <span className="ml-1 text-black/40">{count}</span> : null}
-              </button>
-            );
-          })}
-        </div>
-
-        {tab === "parts" ? (
-          partsLoad.status === "failed" ? (
-            <p role="alert" className="py-10 text-center font-mono text-xs text-red-600">
-              {partsLoad.error}
-            </p>
-          ) : partsLoad.status !== "done" ? (
-            <p className="py-10 text-center font-mono text-xs text-black/50">Loading parts…</p>
-          ) : parts.length === 0 ? (
-            <p className="py-10 text-center font-mono text-xs leading-relaxed text-black/50">
-              No parts yet. Run a deep analysis on a reference, and the parts it
-              finds can be attached here.
-            </p>
-          ) : (
-            <ul className="grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-4 md:grid-cols-5">
-              {parts.map((part) => {
-                const id = partAttachmentId(part);
-                const isPicked = picked.includes(id);
-                return (
-                  <li key={id}>
-                    <button
-                      type="button"
-                      onClick={() => toggle(id)}
-                      aria-pressed={isPicked}
-                      title={`${part.name} · from ${part.reference.title}`}
-                      className="group block w-full text-left outline-none"
-                    >
-                      <span
-                        className={`relative flex aspect-square w-full items-center justify-center bg-[#ececec] p-2 group-focus-visible:ring-2 group-focus-visible:ring-black ${isPicked ? "ring-2 ring-black ring-offset-2" : ""}`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={part.image}
-                          alt={part.name}
-                          className={`max-h-full max-w-full object-contain ${isPicked ? "" : "opacity-70 group-hover:opacity-100"}`}
-                        />
-                        <span
-                          aria-hidden
-                          className={`absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full border ${isPicked ? "border-black bg-[#CCFF00]" : "border-white bg-black/25"}`}
-                        >
-                          {isPicked ? <Check className="size-3" strokeWidth={2.5} /> : null}
-                        </span>
-                        <span className="absolute right-1 bottom-1 bg-black px-1 font-mono text-[8px] leading-3.5 tracking-wide text-white">
-                          {part.format === "svg" ? "SVG" : "PART"}
-                        </span>
-                      </span>
-                      <span className="mt-1 block truncate font-mono text-[10px] text-black/60">
-                        {part.name}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )
-        ) : null}
-
-        {tab === "references" && folderOptions.length > 0 ? (
+        {folderOptions.length > 0 ? (
           <div
             role="group"
             aria-label="Folder"
@@ -179,7 +141,7 @@ export function ReferencePicker({
           </div>
         ) : null}
 
-        {tab === "parts" ? null : references.length === 0 ? (
+        {references.length === 0 ? (
           <p className="py-10 text-center font-mono text-xs text-black/50">
             Your library is empty. Upload a photo from the Library first.
           </p>
@@ -189,32 +151,93 @@ export function ReferencePicker({
           </p>
         ) : (
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-            {shown.map((ref) => {
+            {shown.flatMap((ref) => {
               const isPicked = picked.includes(ref.id);
-              return (
-                <li key={ref.id}>
+              const refParts = partsByRef.get(ref.id) ?? [];
+              const isOpen = refParts.length > 0 && expanded.includes(ref.id);
+              const linked = hoveredFrom === ref.id;
+              const photo = (
+                <li
+                  key={ref.id}
+                  className={`relative aspect-square ${isOpen ? "bg-[#efefef] p-1.5" : ""}`}
+                >
                   <button
                     type="button"
                     onClick={() => toggle(ref.id)}
                     aria-pressed={isPicked}
                     title={ref.title}
-                    className={`relative block aspect-square w-full overflow-hidden bg-[#e8e8e8] outline-none focus-visible:ring-2 focus-visible:ring-black ${isPicked ? "ring-2 ring-black ring-offset-2" : ""}`}
+                    className={`relative block size-full overflow-hidden bg-[#e8e8e8] outline-none focus-visible:ring-2 focus-visible:ring-black ${isPicked ? "ring-2 ring-black ring-offset-2" : linked ? "ring-2 ring-black/35" : ""}`}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={referenceImage(ref)}
                       alt={ref.title}
-                      className={`size-full object-cover ${isPicked ? "" : "opacity-70 hover:opacity-100"}`}
+                      className={`size-full object-cover ${isPicked || linked ? "" : "opacity-70 hover:opacity-100"}`}
                     />
-                    <span
-                      aria-hidden
-                      className={`absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full border ${isPicked ? "border-black bg-[#CCFF00]" : "border-white bg-black/25"}`}
-                    >
-                      {isPicked ? <Check className="size-3" strokeWidth={2.5} /> : null}
-                    </span>
+                    <CheckDot on={isPicked} />
                   </button>
+                  {refParts.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpanded((prev) =>
+                          isOpen ? prev.filter((id) => id !== ref.id) : [...prev, ref.id],
+                        )
+                      }
+                      aria-expanded={isOpen}
+                      aria-label={`${isOpen ? "Hide" : "Show"} the ${refParts.length} ${refParts.length === 1 ? "part" : "parts"} of ${ref.title}`}
+                      title={isOpen ? "Hide parts" : "Show parts"}
+                      className={`absolute flex items-center gap-1 rounded-full bg-white/95 py-0.5 pr-1 pl-1.5 font-mono text-[10px] leading-4 text-black shadow-[0_1px_4px_rgba(0,0,0,0.25)] outline-none hover:bg-[#CCFF00] focus-visible:ring-2 focus-visible:ring-black ${isOpen ? "right-3 bottom-3" : "right-1.5 bottom-1.5"}`}
+                    >
+                      {refParts.length}
+                      {/* > opens the parts to the right; < folds them back. */}
+                      {isOpen ? (
+                        <ChevronLeft className="size-3.5" strokeWidth={2.25} />
+                      ) : (
+                        <ChevronRight className="size-3.5" strokeWidth={2.25} />
+                      )}
+                    </button>
+                  ) : null}
                 </li>
               );
+              if (!isOpen) return [photo];
+              // The parts take the next grid spots, on the same grey as their photo.
+              return [
+                photo,
+                ...refParts.map((part, index) => {
+                  const id = partAttachmentId(part);
+                  const partPicked = picked.includes(id);
+                  return (
+                    <li
+                      key={id}
+                      className="aspect-square animate-[wml-fade_0.35s_ease_forwards] bg-[#efefef] p-1.5 opacity-0"
+                      style={{ animationDelay: `${index * 40}ms` }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggle(id)}
+                        onPointerEnter={() => setHoveredFrom(ref.id)}
+                        onPointerLeave={() => setHoveredFrom(null)}
+                        aria-pressed={partPicked}
+                        aria-label={`${part.name}, a part of ${ref.title}`}
+                        title={`${part.name} · from ${ref.title}`}
+                        className={`relative flex size-full items-center justify-center bg-white p-2 outline-none focus-visible:ring-2 focus-visible:ring-black ${partPicked ? "ring-2 ring-black ring-offset-1" : ""}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={part.image}
+                          alt=""
+                          className={`max-h-full max-w-full object-contain ${partPicked ? "" : "opacity-75 hover:opacity-100"}`}
+                        />
+                        <CheckDot on={partPicked} />
+                        <span className="absolute right-0 bottom-0 bg-black px-1 font-mono text-[8px] leading-3.5 tracking-wide text-white">
+                          {part.format === "svg" ? "SVG" : "PART"}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                }),
+              ];
             })}
           </ul>
         )}
@@ -226,10 +249,14 @@ export function ReferencePicker({
               onOpenChange(false);
             }}
           >
-            {picked.length === 0
-              ? "Attach none"
-              : `Attach ${picked.length}`}
+            {picked.length === 0 ? "Attach none" : `Attach ${picked.length}`}
           </LimeCta>
+          {pickedParts > 0 && pickedRefIds.length > 0 ? (
+            <span className="font-mono text-[11px] text-black/45">
+              {pickedRefIds.length} {pickedRefIds.length === 1 ? "photo" : "photos"} ·{" "}
+              {pickedParts} {pickedParts === 1 ? "part" : "parts"}
+            </span>
+          ) : null}
           {picked.length > 0 ? (
             <button
               type="button"
@@ -241,17 +268,14 @@ export function ReferencePicker({
           ) : null}
           <button
             type="button"
-            // Adds what this tab shows; picks in the other tab stay.
-            onClick={() => {
-              const ids =
-                tab === "parts" ? parts.map((part) => partAttachmentId(part)) : shown.map((r) => r.id);
-              setPicked((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]);
-            }}
+            onClick={() =>
+              setPicked((prev) => [...prev, ...shownIds.filter((id) => !prev.includes(id))])
+            }
             className="font-mono text-[11px] underline underline-offset-4"
           >
             Select all
           </button>
-          {tab === "references" && pickedRefIds.length > 0 ? (
+          {pickedRefIds.length > 0 ? (
             <button
               type="button"
               onClick={() => setMoveOpen(true)}
