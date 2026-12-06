@@ -14,7 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AccountButton } from "@/components/account-button";
 import { AppNav } from "@/components/app-nav";
 import { LimeCta } from "@/components/lime-cta";
-import { LibraryMap, type MapItem } from "@/components/library-map";
+import { LibraryGlobe, type GlobeItem as MapItem } from "@/components/library-globe";
 import { PartGrid, type PartTile } from "@/components/part-grid";
 import {
   ReferenceGrid,
@@ -479,7 +479,6 @@ export function LibraryView() {
       </p>
     );
   } else {
-    const located = mapItems.filter((item) => item.ref.location).length;
     content = (
       <>
         <SearchControls
@@ -642,32 +641,7 @@ export function LibraryView() {
 
             {mode === "map" ? (
               <section aria-label="Map" className="space-y-3">
-                {located > 0 ? (
-                  <LibraryMap items={mapItems} />
-                ) : (
-                  <p className="bg-[#ececec] px-4 py-16 text-center font-mono text-[11px] leading-relaxed text-black/55">
-                    {mapItems.length === 0
-                      ? "Nothing to place on the map."
-                      : "None of these references carries a GPS position, so there is nothing to place on the map."}
-                  </p>
-                )}
-                {located > 0 ? (
-                  <p className={NOTE_CLASS}>
-                    On the map: {located} of {mapItems.length}{" "}
-                    {mapItems.length === 1 ? "reference" : "references"}.
-                    {located < mapItems.length
-                      ? ` The other ${mapItems.length - located} ${
-                          mapItems.length - located === 1 ? "has" : "have"
-                        } no GPS position.`
-                      : ""}
-                    {located > 1
-                      ? " Small bubbles around a bigger one are more references nearby; the number counts them all."
-                      : ""}
-                    {results.related.length > 0
-                      ? " Related ones have a dashed outline."
-                      : ""}
-                  </p>
-                ) : null}
+                <LibraryGlobe items={mapItems} />
                 {relatedSearch.status === "failed" ? (
                   <p className={NOTE_CLASS}>
                     Related references are unavailable. {relatedSearch.error}

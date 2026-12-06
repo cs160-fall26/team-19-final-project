@@ -150,3 +150,67 @@
     transform: translateX(250%);
   }
 }
+
+/* Cities on the library globe: the name in large type, photos around it. */
+.wml-city {
+  position: relative;
+  width: 0;
+  height: 0;
+  transition: opacity 0.3s ease;
+}
+.wml-city-name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  font-family: var(--font-geist-pixel-square), ui-monospace, monospace;
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: #111;
+  text-shadow: 0 0 10px #f6f6f6, 0 0 4px #f6f6f6;
+  cursor: pointer;
+}
+.wml-city-name:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.wml-city-photo {
+  position: absolute;
+  left: -18px;
+  top: -18px;
+  width: 36px;
+  height: 36px;
+  max-width: 36px; /* beats the base img rule; "none" gets dropped */
+  object-fit: cover;
+  background: #e8e8e8;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: opacity 0.2s ease, scale 0.2s ease, outline-color 0.2s ease;
+  outline: 2px solid transparent;
+}
+.wml-city-photo:hover {
+  scale: 1.7;
+  z-index: 2;
+}
+.wml-city-photo[data-state="dim"] {
+  opacity: 0.2;
+}
+.wml-city-photo[data-state="lit"] {
+  outline-color: #ccff00;
+  scale: 1.25;
+  z-index: 1;
+}
+.wml-city-more {
+  position: absolute;
+  left: -14px;
+  top: -7px;
+  width: 28px;
+  text-align: center;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 10px;
+  color: rgba(0, 0, 0, 0.5);
+}

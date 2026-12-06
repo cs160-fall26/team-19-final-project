@@ -344,3 +344,47 @@ export async function refreshIndex(): Promise<void> {
     );
   }
 }
+
+export type SimilarPair = { a: string; b: string; score: number };
+
+/** Below this, two photos are not drawn as linked on the globe. */
+const MIN_PAIR_SCORE = 0.4;
+/** Links kept per photo, strongest first. */
+const PAIRS_PER_REFERENCE = 3;
+
+/**
+ * Which of `references` are close in meaning to each other, from the vectors
+ * already stored beside them. Never calls the embedding model: a reference
+ * without an up-to-date vector simply has no links yet.
+ */
+export async function storedSimilarPairs(
+  references: DesignReference[],
+): Promise<SimilarPair[]> {
+  const model = embeddingModel();
+  const vectors: { id: string; vector: Float32Array }[] = [];
+  for (const ref of references) {
+    const vector = await knownVector(ref.id, model, fingerprint(referenceText(ref)));
+    if (vector) vectors.push({ id: ref.id, vector });
+  }
+  const scored: SimilarPair[] = [];
+  for (let i = 0; i < vectors.length; i += 1) {
+    for (let j = i + 1; j < vectors.length; j += 1) {
+      if (vectors[i].vector.length !== vectors[j].vector.length) continue;
+      const score = dot(vectors[i].vector, vectors[j].vector);
+      if (score >= MIN_PAIR_SCORE) scored.push({ a: vectors[i].id, b: vectors[j].id, score });
+    }
+  }
+  // Each photo keeps only its strongest few links.
+  scored.sort((x, y) => y.score - x.score);
+  const used = new Map<string, number>();
+  const kept: SimilarPair[] = [];
+  for (const pair of scored) {
+    const ua = used.get(pair.a) ?? 0;
+    const ub = used.get(pair.b) ?? 0;
+    if (ua >= PAIRS_PER_REFERENCE && ub >= PAIRS_PER_REFERENCE) continue;
+    used.set(pair.a, ua + 1);
+    used.set(pair.b, ub + 1);
+    kept.push({ ...pair, score: Math.round(pair.score * 1000) / 1000 });
+  }
+  return kept;
+}
