@@ -259,10 +259,11 @@ export function LibraryGlobeInner({ items }: { items: GlobeItem[] }) {
         ) : null}
 
         {/* Line meaning, top left. */}
-        <div className="absolute top-4 left-4 z-10 flex items-center gap-3 border border-black/10 bg-white/85 px-3 py-2 font-mono text-[11px] backdrop-blur-sm">
-          <span className="text-[10px] tracking-[0.14em] text-black/45 uppercase">
-            Lines
-          </span>
+        <div
+          role="group"
+          aria-label="Lines"
+          className="absolute top-4 left-4 z-10 flex items-center gap-3 border border-black/10 bg-white/85 px-3 py-2 font-mono text-[11px] backdrop-blur-sm"
+        >
           {LINK_MODES.map((option) => (
             <button
               key={option.mode}
@@ -276,13 +277,11 @@ export function LibraryGlobeInner({ items }: { items: GlobeItem[] }) {
           ))}
         </div>
 
-        <p className="absolute right-4 bottom-4 z-10 font-mono text-[10px] text-black/40">
-          {loadError
-            ? `Places unavailable: ${loadError}`
-            : data
-              ? `${cities.length} ${cities.length === 1 ? "city" : "cities"} · ${links.length} ${links.length === 1 ? "line" : "lines"}`
-              : "Finding places…"}
-        </p>
+        {loadError || !data ? (
+          <p className="absolute right-4 bottom-4 z-10 font-mono text-[10px] text-black/40">
+            {loadError ? `Places unavailable: ${loadError}` : "Finding places…"}
+          </p>
+        ) : null}
 
         {data && cities.length === 0 ? (
           <div className="absolute inset-0 z-10 flex items-center justify-center p-6">
@@ -331,7 +330,7 @@ function SomewhereShelf({ refs }: { refs: DesignReference[] }) {
       className="flex items-center gap-3 overflow-x-auto"
     >
       <span className="shrink-0 font-mono text-[10px] tracking-[0.14em] text-black/45 uppercase">
-        Somewhere · {refs.length}
+        Somewhere
       </span>
       {refs.map((ref) => (
         <a
