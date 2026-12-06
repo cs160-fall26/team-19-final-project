@@ -204,7 +204,7 @@ export function LibraryGlobeInner({ items }: { items: GlobeItem[] }) {
   const unplaced = items.length - cities.reduce((n, c) => n + c.refs.length, 0);
 
   return (
-    <div className="mb-16 space-y-3 md:mb-24">
+    <div className="space-y-3">
       <div
         ref={boxRef}
         className="relative h-[78vh] max-h-[860px] min-h-[520px] w-full overflow-hidden bg-[#ececec]"

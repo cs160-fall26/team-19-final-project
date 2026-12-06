@@ -134,7 +134,7 @@ function LibraryFrame({
         {note}
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-[1400px] flex-1 px-3 pb-28 md:px-6">
+      <main className="relative z-10 mx-auto w-full max-w-[1400px] flex-1 px-3 pb-[calc(clamp(1rem,8.6vw,7.75rem)+6rem)] md:px-6">
         {children}
 
         <div
