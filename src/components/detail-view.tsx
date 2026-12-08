@@ -341,13 +341,15 @@ export function DetailView({
           </div>
         </aside>
 
-        <section className="flex items-center justify-center bg-[#ececec] px-4 py-10 md:px-10 md:py-14">
-          <div className="relative w-full max-w-xl overflow-hidden bg-[#e4e4e4] shadow-none animate-[wml-fade_0.6s_ease_both]">
+        {/* Phones: the photo comes first. Wider: it stays in view while the
+            notes beside it scroll. The frame hugs the photo so the box lines up. */}
+        <section className="order-first flex justify-center bg-[#ececec] px-4 py-6 md:px-10 md:py-14 lg:order-none lg:items-start">
+          <div className="relative w-fit max-w-xl overflow-hidden bg-[#e4e4e4] shadow-none animate-[wml-fade_0.6s_ease_both] lg:sticky lg:top-14">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={ref.imageUrl}
               alt={ref.title}
-              className="block w-full object-contain"
+              className="block h-auto max-h-[75svh] max-w-full lg:max-h-[calc(100svh-7rem)]"
             />
             <BoundingBoxOverlay box={ref.boundingBox} />
           </div>

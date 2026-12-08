@@ -120,12 +120,13 @@ function LibraryFrame({
 }) {
   return (
     <div className="relative flex min-h-full flex-1 flex-col bg-[#f4f4f4]">
-      <header className="relative px-4 pt-8 pb-8 text-center md:px-8">
-        <div className="absolute top-7 right-4 md:right-8">
-          <AccountButton />
-        </div>
-        <div className="mb-7 flex justify-center">
+      <header className="relative px-4 pt-6 pb-8 text-center md:px-8 md:pt-8">
+        {/* Phones: switch left, account right, on one row. Wider: switch centred. */}
+        <div className="mb-7 flex items-center justify-between gap-3 md:justify-center">
           <AppNav active="library" />
+          <div className="md:absolute md:top-7 md:right-8">
+            <AccountButton />
+          </div>
         </div>
         <p className="font-mono text-[11px] leading-relaxed tracking-[0.02em] text-black/80 md:text-xs">
           World Material Library — Design Reference Capture
@@ -151,7 +152,8 @@ function LibraryFrame({
         </div>
       </main>
 
-      <footer className="relative z-10 border-t border-black/5 px-4 py-6 md:px-8">
+      {/* Room under (phones) or beside (wider) the floating Upload button. */}
+      <footer className="relative z-10 border-t border-black/5 px-4 pt-6 pb-24 sm:pr-48 sm:pb-6 md:px-8 md:pr-56">
         <div className="mx-auto flex max-w-[1400px] flex-col gap-2 font-mono text-[10px] tracking-wide text-black/55 sm:flex-row sm:justify-between">
           <span>World Material Library</span>
           <span>Capture · Extract · Prompt</span>

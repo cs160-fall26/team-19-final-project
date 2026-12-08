@@ -97,6 +97,20 @@
   }
 }
 
+/* Phones zoom the page into any text box under 16px when it is tapped, so
+   touch screens get 16px text in fields. Unlayered, so it beats utilities. */
+@media (pointer: coarse) {
+  input[type="search"],
+  input[type="text"],
+  input[type="email"],
+  input[type="url"],
+  input:not([type]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
 @keyframes wml-fade {
   from {
     opacity: 0;

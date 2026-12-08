@@ -436,7 +436,9 @@ export function UploadDialog() {
                 </span>
               ) : (
                 <>
-                  <span>Drop or choose an image</span>
+                  {/* Touch screens have nothing to drop from. */}
+                  <span className="pointer-coarse:hidden">Drop or choose an image</span>
+                  <span className="hidden pointer-coarse:inline">Take or choose a photo</span>
                   <span className="font-mono text-[10px] text-black/45">
                     JPG · PNG · WEBP
                   </span>

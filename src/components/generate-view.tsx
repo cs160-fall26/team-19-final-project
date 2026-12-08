@@ -162,6 +162,7 @@ export function GenerateView() {
   const [canRedo, setCanRedo] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const previewRef = useRef<HTMLIFrameElement>(null);
+  const previewPaneRef = useRef<HTMLElement>(null);
   const started = useRef(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -596,6 +597,7 @@ export function GenerateView() {
         updatedAt: design.createdAt,
       });
       setActiveDesignId(design.id);
+      showOnPhone(previewPaneRef.current);
     } catch (cause) {
       setError(
         cause instanceof Error && cause.message
@@ -696,14 +698,15 @@ export function GenerateView() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-white lg:h-dvh">
-      <header className="grid shrink-0 grid-cols-3 items-center border-b border-black/8 px-4 py-4 md:px-8">
+      {/* Phones drop the wordmark so the switch and account fit on one row. */}
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-black/8 px-4 py-3 sm:grid sm:grid-cols-3 sm:py-4 md:px-8">
         <Link
           href="/"
-          className="font-[family-name:var(--font-geist-pixel-square)] text-sm leading-tight tracking-tight text-black transition-opacity hover:opacity-70 md:text-lg"
+          className="hidden font-[family-name:var(--font-geist-pixel-square)] text-sm leading-tight tracking-tight text-black transition-opacity hover:opacity-70 sm:block md:text-lg"
         >
           world material library
         </Link>
-        <div className="justify-self-center">
+        <div className="sm:justify-self-center">
           <AppNav active="generate" />
         </div>
         <div className="justify-self-end">
@@ -711,7 +714,7 @@ export function GenerateView() {
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(360px,480px)_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(360px,480px)_1fr]">
         {/* Chat */}
         <section className="flex min-h-0 flex-col border-black/8 lg:border-r">
           <div className="relative flex shrink-0 items-center justify-between gap-3 border-b border-black/8 px-5 py-3 md:px-6">
@@ -852,6 +855,7 @@ export function GenerateView() {
                       if (editing && editDirty && !window.confirm("Discard your unsaved edits?")) return;
                       stopEditing();
                       setActiveDesignId(m.id);
+                      showOnPhone(previewPaneRef.current);
                     }}
                     className={`group block w-full max-w-[85%] border text-left ${isActive ? "border-black" : "border-black/10 hover:border-black/40"}`}
                   >
@@ -1092,7 +1096,10 @@ export function GenerateView() {
         </section>
 
         {/* Preview */}
-        <section className="flex min-h-[70vh] flex-col bg-[#ececec] p-4 md:p-8 lg:min-h-0">
+        <section
+          ref={previewPaneRef}
+          className="flex min-h-[85svh] flex-col bg-[#ececec] p-4 md:p-8 lg:min-h-0"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
             <p className="font-mono text-[10px] tracking-wide text-black/50">
               {active
@@ -1230,6 +1237,12 @@ export function GenerateView() {
       ) : null}
     </div>
   );
+}
+
+/** Below the two-column layout the preview sits under the chat: bring it up. */
+function showOnPhone(pane: HTMLElement | null) {
+  if (!pane || !window.matchMedia("(max-width: 1023px)").matches) return;
+  pane.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /** The corner tag on a part's thumbnail in a sent message: SVG, or PART for a picture-only part. */

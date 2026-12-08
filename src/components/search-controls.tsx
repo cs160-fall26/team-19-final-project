@@ -201,10 +201,11 @@ export function SearchControls({
       {suggestions.length > 0 ? (
         <ul
           aria-label={scope === "parts" ? "Keywords" : "Labels"}
-          className="flex flex-wrap gap-1.5"
+          // Phones: one row that scrolls sideways, so the photos stay near the top.
+          className="flex gap-1.5 max-sm:-mx-3 max-sm:overflow-x-auto max-sm:px-3 max-sm:[scrollbar-width:none] sm:flex-wrap"
         >
           {suggestions.map(({ label, count }) => (
-            <li key={label}>
+            <li key={label} className="shrink-0">
               <button
                 type="button"
                 onClick={() => onSuggestion(label)}

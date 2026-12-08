@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { GeistPixelSquare } from "geist/font/pixel/square";
@@ -9,6 +9,11 @@ export const metadata: Metadata = {
   title: "World Material Library — Design Reference Capture",
   description:
     "Capture design references, extract elements, and copy generative prompts.",
+};
+
+/** Phones tint their browser bars to match the page. */
+export const viewport: Viewport = {
+  themeColor: "#f4f4f4",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
