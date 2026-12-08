@@ -25,13 +25,25 @@ import {
 } from "@/lib/photo";
 import { startStudy } from "@/lib/study";
 import type { BoundingBox, DesignReference } from "@/lib/types";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
+/** One photo waiting to be boxed. Each keeps its own boxes and notes. */
 type Draft = {
+  key: string;
   file: File;
   photo: PreparedPhoto;
   facts: PhotoFacts;
+  boxes: DraftBox[];
+  /** Notes are kept apart from the boxes so redrawing a box keeps its note. */
+  notes: Record<string, string>;
+  selectedId: string | null;
 };
+
+/** The most photos one upload holds; each is kept in memory at full size. */
+const MAX_PHOTOS = 20;
+/** How far a swipe must travel, in pixels, to change photo. */
+const SWIPE_MIN = 40;
+let nextDraftKey = 0;
 
 const WHOLE_PHOTO: BoundingBox = { x: 0, y: 0, width: 1, height: 1 };
 const NOTE_MAX = 500;
@@ -59,27 +71,45 @@ export function UploadDialog() {
   const inputRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLOListElement>(null);
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [boxes, setBoxes] = useState<DraftBox[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** Notes are kept apart from the boxes so redrawing a box keeps its note. */
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"reading" | "extracting" | null>(null);
+  /** Which photo is being extracted, while several are. */
+  const [progress, setProgress] = useState<{ at: number; of: number } | null>(null);
   const [analysis, setAnalysis] = useState<Analysis>("light");
-  /** True once this upload has started its deep analysis, so that a retry of failed boxes starts no second one. */
-  const studyStarted = useRef(false);
+  /** Photos whose deep analysis has started, so that a retry of failed boxes starts no second one. */
+  const studyStarted = useRef(new Set<string>());
+  const swipeFrom = useRef<{ x: number; y: number } | null>(null);
   const { addReference } = useReferences();
   const router = useRouter();
 
+  const draft = drafts[index] ?? null;
+  const boxes = draft?.boxes ?? [];
+  const selectedId = draft?.selectedId ?? null;
+  const notes = draft?.notes ?? {};
+  const several = drafts.length > 1;
+
+  /** Changes the photo on screen. */
+  function patchDraft(update: (d: Draft) => Partial<Draft>) {
+    const key = draft?.key;
+    if (!key) return;
+    setDrafts((prev) => prev.map((d) => (d.key === key ? { ...d, ...update(d) } : d)));
+  }
+  const setBoxes = (next: DraftBox[]) => patchDraft(() => ({ boxes: next }));
+  const setSelectedId = (id: string | null) => patchDraft(() => ({ selectedId: id }));
+
+  function go(step: number) {
+    setIndex((i) => Math.min(Math.max(i + step, 0), Math.max(drafts.length - 1, 0)));
+  }
+
   function reset() {
-    setDraft(null);
-    setBoxes([]);
-    setSelectedId(null);
-    setNotes({});
+    setDrafts([]);
+    setIndex(0);
     setError(null);
     setBusy(null);
-    studyStarted.current = false;
+    setProgress(null);
+    studyStarted.current = new Set();
     if (inputRef.current) inputRef.current.value = "";
   }
 
@@ -89,30 +119,60 @@ export function UploadDialog() {
     if (!next) reset();
   }
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Please choose an image file.");
+  async function handleFiles(list: FileList | null | undefined) {
+    const files = [...(list ?? [])];
+    if (inputRef.current) inputRef.current.value = "";
+    if (files.length === 0) return;
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    const room = MAX_PHOTOS - drafts.length;
+    const taken = images.slice(0, Math.max(room, 0));
+    if (taken.length === 0) {
+      setError(
+        images.length === 0
+          ? "Please choose image files."
+          : `One upload holds up to ${MAX_PHOTOS} photos. Extract these first.`,
+      );
       return;
     }
     setError(null);
     setBusy("reading");
-    try {
-      const [photo, facts] = await Promise.all([
-        preparePhoto(file),
-        readPhotoFacts(file),
-      ]);
-      setDraft({ file, photo, facts });
-      setBoxes([]);
-      setSelectedId(null);
-      setNotes({});
-    } catch {
-      setError(
-        "This browser could not open that image. Try a JPG, PNG or WEBP file.",
-      );
-    } finally {
-      setBusy(null);
+    const read = await Promise.allSettled(
+      taken.map(async (file): Promise<Draft> => {
+        const [photo, facts] = await Promise.all([preparePhoto(file), readPhotoFacts(file)]);
+        return {
+          key: `draft-${nextDraftKey++}`,
+          file,
+          photo,
+          facts,
+          boxes: [],
+          notes: {},
+          selectedId: null,
+        };
+      }),
+    );
+    const added = read.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    const skipped = files.length - added.length;
+    if (added.length > 0) {
+      // Show the first of the new photos.
+      setIndex(drafts.length);
+      setDrafts((prev) => [...prev, ...added]);
     }
+    if (skipped > 0) {
+      setError(
+        added.length === 0
+          ? "This browser could not open that image. Try a JPG, PNG or WEBP file."
+          : `${skipped} ${skipped === 1 ? "file was" : "files were"} skipped: not an image this browser can open${images.length > room ? `, or past the ${MAX_PHOTOS}-photo limit` : ""}.`,
+      );
+    }
+    setBusy(null);
+  }
+
+  function removeDraft() {
+    if (!draft) return;
+    const key = draft.key;
+    setDrafts((prev) => prev.filter((d) => d.key !== key));
+    setIndex((i) => Math.max(Math.min(i, drafts.length - 2), 0));
+    setError(null);
   }
 
   // Keep the selected box's note in view inside the scrolling list.
@@ -124,33 +184,33 @@ export function UploadDialog() {
   }, [selectedId, boxes.length]);
 
   function removeBox(id: string) {
-    setBoxes((prev) => prev.filter((b) => b.id !== id));
-    setNotes((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
+    patchDraft((d) => {
+      const nextNotes = { ...d.notes };
+      delete nextNotes[id];
+      return {
+        boxes: d.boxes.filter((b) => b.id !== id),
+        notes: nextNotes,
+        selectedId: d.selectedId === id ? null : d.selectedId,
+      };
     });
-    if (selectedId === id) setSelectedId(null);
   }
 
   function addWholePhoto() {
     const id = newBoxId();
-    setBoxes((prev) => [...prev, { id, ...WHOLE_PHOTO }]);
-    setSelectedId(id);
+    patchDraft((d) => ({ boxes: [...d.boxes, { id, ...WHOLE_PHOTO }], selectedId: id }));
   }
 
-  async function handleExtract() {
-    if (!draft || boxes.length === 0) return;
-    setError(null);
-    setBusy("extracting");
-    const { file, photo, facts } = draft;
-    const photoId = `photo-${Date.now()}`;
+  /**
+   * Extracts every box of one photo, one model call per box, all at once.
+   * Each box becomes its own reference.
+   */
+  async function extractPhoto(d: Draft) {
+    const { file, photo, facts, boxes: photoBoxes, notes: photoNotes } = d;
     const now = Date.now();
-
-    // One model call per box, all at once; each box becomes its own reference.
+    const photoId = `photo-${now}`;
     const results = await Promise.allSettled(
-      boxes.map(async ({ id: boxId, ...box }, index) => {
-        const note = notes[boxId]?.trim() || undefined;
+      photoBoxes.map(async ({ id: boxId, ...box }, boxIndex) => {
+        const note = photoNotes[boxId]?.trim() || undefined;
         const crop = cropToDataUrl(photo, box);
         const extracted = await requestExtraction({
           image: photo.dataUrl,
@@ -159,7 +219,7 @@ export function UploadDialog() {
           note,
         });
         const ref: DesignReference = {
-          id: `upload-${now}-${index}`,
+          id: `upload-${now}-${boxIndex}`,
           title: extracted.title,
           imageUrl: photo.dataUrl,
           thumbnailUrl: crop,
@@ -173,7 +233,7 @@ export function UploadDialog() {
           location: facts.location,
           capturedAt: facts.capturedAt,
           // The library lists newest first; this keeps box 1 ahead of box 2.
-          addedAt: new Date(now + boxes.length - index).toISOString(),
+          addedAt: new Date(now + photoBoxes.length - boxIndex).toISOString(),
           metadata: buildMetadata(file, photo, facts, dominantColors(photo, box)),
           model: extracted.model,
         };
@@ -181,19 +241,16 @@ export function UploadDialog() {
         return { boxId, ref };
       }),
     );
-
     const saved = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-    const failures = results.flatMap((r) =>
-      r.status === "rejected" ? [r.reason] : [],
-    );
+    const failures = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
 
-    // A deep analysis is a Codex run of several minutes, so one upload starts
+    // A deep analysis is a Codex run of several minutes, so each photo starts
     // one: for the box drawn last, with that box's note as the hint.
     let studied: DesignReference | null = null;
-    if (analysis === "deep" && !studyStarted.current) {
-      const latest = saved.find((s) => s.boxId === boxes.at(-1)?.id);
+    if (analysis === "deep" && !studyStarted.current.has(d.key)) {
+      const latest = saved.find((s) => s.boxId === photoBoxes.at(-1)?.id);
       if (latest) {
-        studyStarted.current = true;
+        studyStarted.current.add(d.key);
         // The reference is saved either way. If the run cannot start, the
         // server records why, and the reference's page shows it and offers
         // to start again.
@@ -201,32 +258,68 @@ export function UploadDialog() {
         studied = latest.ref;
       }
     }
+    return { saved, failures, studied };
+  }
 
-    if (failures.length === 0) {
+  async function handleExtract() {
+    // Photos without a box wait in the queue.
+    const ready = drafts.filter((d) => d.boxes.length > 0);
+    if (ready.length === 0) return;
+    setError(null);
+    setBusy("extracting");
+
+    // One photo at a time, so a long queue does not send dozens of calls at once.
+    const outcomes: { draft: Draft; result: Awaited<ReturnType<typeof extractPhoto>> }[] = [];
+    for (const [i, d] of ready.entries()) {
+      setProgress({ at: i + 1, of: ready.length });
+      outcomes.push({ draft: d, result: await extractPhoto(d) });
+    }
+    setProgress(null);
+
+    const saved = outcomes.flatMap((o) => o.result.saved);
+    const failures = outcomes.flatMap((o) => o.result.failures);
+    const waiting = drafts.filter((d) => d.boxes.length === 0);
+
+    if (failures.length === 0 && waiting.length === 0) {
       setOpen(false);
       reset();
-      // Land where the analysis is running, when one was started.
-      router.push(`/r/${(studied ?? saved[0].ref).id}`);
+      // One photo: land on its reference, or where its analysis is running.
+      // Several: stay on the library, where they all appear.
+      if (ready.length === 1) {
+        router.push(`/r/${(outcomes[0].result.studied ?? saved[0].ref).id}`);
+      }
       return;
     }
 
-    // Keep only the boxes that failed, so a retry does not duplicate the rest.
-    const savedIds = new Set(saved.map((s) => s.boxId));
-    setBoxes((prev) => prev.filter((b) => !savedIds.has(b.id)));
-    const first = failures[0];
-    const reason =
-      first instanceof Error && first.message
-        ? first.message
-        : "Extraction failed.";
-    setError(
-      saved.length > 0
-        ? `${saved.length} of ${results.length} boxes were saved. The rest failed: ${reason} Try again to retry them.`
-        : reason,
-    );
+    // Keep only the boxes that failed, so a retry does not duplicate the rest,
+    // and the photos that were not boxed yet.
+    const savedBoxIds = new Set(saved.map((s) => s.boxId));
+    const left = drafts.flatMap((d) => {
+      if (d.boxes.length === 0) return [d];
+      const failed = d.boxes.filter((b) => !savedBoxIds.has(b.id));
+      return failed.length > 0 ? [{ ...d, boxes: failed, selectedId: null }] : [];
+    });
+    setDrafts(left);
+    setIndex(0);
+    const parts: string[] = [];
+    if (saved.length > 0) {
+      parts.push(`${saved.length} ${saved.length === 1 ? "reference was" : "references were"} saved.`);
+    }
+    if (failures.length > 0) {
+      const first = failures[0];
+      const reason = first instanceof Error && first.message ? first.message : "Extraction failed.";
+      parts.push(`${failures.length} ${failures.length === 1 ? "box" : "boxes"} failed: ${reason} Try again to retry them.`);
+    }
+    if (waiting.length > 0) {
+      parts.push(`${waiting.length} ${waiting.length === 1 ? "photo has" : "photos have"} no box yet.`);
+    }
+    setError(parts.join(" "));
     setBusy(null);
   }
 
   const extracting = busy === "extracting";
+  const totalBoxes = drafts.reduce((n, d) => n + d.boxes.length, 0);
+  const boxedPhotos = drafts.filter((d) => d.boxes.length > 0).length;
 
   return (
     <>
@@ -239,16 +332,22 @@ export function UploadDialog() {
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
+          onKeyDown={(e) => {
+            // ← and → change photo, except while typing or choosing an analysis.
+            if (!several || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+            if (e.key === "ArrowLeft") go(-1);
+            else if (e.key === "ArrowRight") go(1);
+          }}
           className={`max-h-[92vh] auto-rows-max gap-5 overflow-y-auto rounded-none border-black/10 ${draft ? "top-[4vh]! translate-y-0! sm:max-w-2xl" : "sm:max-w-md"}`}
         >
           <DialogHeader>
             <DialogTitle className="font-sans text-xl">
-              {draft ? "Box the element" : "Capture a reference"}
+              {draft ? "Box the element" : "Capture references"}
             </DialogTitle>
             <DialogDescription className="font-mono text-xs text-black/55">
               {draft
-                ? "Drag on the photo to draw a box around each element you want extracted. Drag a box to move it, or a corner to resize it. Each box becomes its own reference."
-                : "Upload a photo, box the element you want, and World Material Library reads the file’s metadata and location and writes a description and prompt for it."}
+                ? `Drag on the photo to draw a box around each element you want extracted. Drag a box to move it, or a corner to resize it. Each box becomes its own reference.${several ? " Use the arrows, or swipe across the thumbnails, to box the next one." : ""}`
+                : "Upload one photo or several, box the elements you want, and World Material Library reads each file’s metadata and location and writes a description and prompt for them."}
             </DialogDescription>
           </DialogHeader>
 
@@ -256,13 +355,76 @@ export function UploadDialog() {
             ref={inputRef}
             type="file"
             accept="image/*"
+            multiple
             className="hidden"
-            onChange={(e) => void handleFile(e.target.files?.[0])}
+            onChange={(e) => void handleFiles(e.target.files)}
           />
 
           {draft ? (
             <>
+              {several ? (
+                <div
+                  // Swipe sideways on this strip to change photo; the photo itself is for drawing boxes.
+                  onPointerDown={(e) => {
+                    swipeFrom.current = { x: e.clientX, y: e.clientY };
+                  }}
+                  onPointerUp={(e) => {
+                    const from = swipeFrom.current;
+                    swipeFrom.current = null;
+                    if (!from) return;
+                    const dx = e.clientX - from.x;
+                    const dy = e.clientY - from.y;
+                    if (Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+                  }}
+                  onPointerCancel={() => {
+                    swipeFrom.current = null;
+                  }}
+                  className="flex touch-pan-y items-center gap-2 select-none"
+                >
+                  <button
+                    type="button"
+                    onClick={() => go(-1)}
+                    disabled={index === 0}
+                    aria-label="Previous photo"
+                    className="flex size-8 shrink-0 items-center justify-center border border-black/15 outline-none hover:border-black focus-visible:ring-2 focus-visible:ring-black disabled:opacity-30 disabled:hover:border-black/15"
+                  >
+                    <ChevronLeft className="size-4" />
+                  </button>
+                  <ol aria-label="Photos" className="flex flex-1 flex-wrap justify-center gap-1.5">
+                    {drafts.map((d, i) => (
+                      <li key={d.key}>
+                        <button
+                          type="button"
+                          onClick={() => setIndex(i)}
+                          aria-current={i === index ? "true" : undefined}
+                          aria-label={`Photo ${i + 1} of ${drafts.length}, ${d.boxes.length} ${d.boxes.length === 1 ? "box" : "boxes"}`}
+                          className={`relative block size-10 overflow-hidden bg-[#e4e4e4] outline-none focus-visible:ring-2 focus-visible:ring-black ${i === index ? "ring-2 ring-black ring-offset-1" : "opacity-60 hover:opacity-100"}`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={d.photo.dataUrl} alt="" draggable={false} className="size-full object-cover" />
+                          {d.boxes.length > 0 ? (
+                            <span className="absolute right-0 bottom-0 bg-[#CCFF00] px-1 font-mono text-[9px] leading-3.5 text-black">
+                              {d.boxes.length}
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                  <button
+                    type="button"
+                    onClick={() => go(1)}
+                    disabled={index === drafts.length - 1}
+                    aria-label="Next photo"
+                    className="flex size-8 shrink-0 items-center justify-center border border-black/15 outline-none hover:border-black focus-visible:ring-2 focus-visible:ring-black disabled:opacity-30 disabled:hover:border-black/15"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
+                </div>
+              ) : null}
+
               <BoxSelector
+                key={draft.key}
                 src={draft.photo.dataUrl}
                 width={draft.photo.canvas.width}
                 height={draft.photo.canvas.height}
@@ -298,9 +460,10 @@ export function UploadDialog() {
                           disabled={extracting}
                           value={notes[b.id] ?? ""}
                           onFocus={() => setSelectedId(b.id)}
-                          onChange={(e) =>
-                            setNotes((prev) => ({ ...prev, [b.id]: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            patchDraft((d) => ({ notes: { ...d.notes, [b.id]: value } }));
+                          }}
                           aria-label={`Note for box ${index + 1} (optional)`}
                           placeholder={
                             isWholePhoto(b)
@@ -375,7 +538,9 @@ export function UploadDialog() {
                 ))}
                 <span className="basis-full text-[10px] leading-4 text-black/55">
                   {ANALYSES.find((option) => option.value === analysis)?.text}
-                  {analysis === "deep" && boxes.length > 1 ? (
+                  {analysis === "deep" && several ? (
+                    <span> Codex studies the latest box of each photo, 3 at a time; the rest can be started from their pages.</span>
+                  ) : analysis === "deep" && boxes.length > 1 ? (
                     <span> Codex studies the latest box only: box {boxes.length}.</span>
                   ) : null}
                 </span>
@@ -384,13 +549,17 @@ export function UploadDialog() {
               <div className="flex flex-wrap items-center gap-3">
                 <LimeCta
                   onClick={() => void handleExtract()}
-                  disabled={boxes.length === 0 || extracting}
+                  disabled={totalBoxes === 0 || extracting}
                 >
                   {extracting
-                    ? "Extracting…"
-                    : boxes.length > 1
-                      ? `Extract ${boxes.length}`
-                      : "Extract"}
+                    ? progress && progress.of > 1
+                      ? `Extracting ${progress.at} of ${progress.of}…`
+                      : "Extracting…"
+                    : boxedPhotos > 1
+                      ? `Extract ${totalBoxes} from ${boxedPhotos} photos`
+                      : totalBoxes > 1
+                        ? `Extract ${totalBoxes}`
+                        : "Extract"}
                 </LimeCta>
                 <button
                   type="button"
@@ -402,18 +571,31 @@ export function UploadDialog() {
                 </button>
                 <button
                   type="button"
+                  disabled={extracting || busy === "reading" || drafts.length >= MAX_PHOTOS}
+                  onClick={() => inputRef.current?.click()}
+                  className="font-mono text-[11px] underline underline-offset-4 disabled:opacity-40"
+                >
+                  {busy === "reading" ? "Reading…" : "Add photos"}
+                </button>
+                <button
+                  type="button"
                   disabled={extracting}
                   onClick={() => {
+                    if (several) return removeDraft();
                     reset();
                     inputRef.current?.click();
                   }}
                   className="font-mono text-[11px] underline underline-offset-4 disabled:opacity-40"
                 >
-                  Choose another
+                  {several ? "Remove this photo" : "Choose another"}
                 </button>
-                {boxes.length === 0 ? (
+                {totalBoxes === 0 ? (
                   <span className="font-mono text-[11px] text-black/45">
                     Draw a box to continue.
+                  </span>
+                ) : several && boxedPhotos < drafts.length ? (
+                  <span className="font-mono text-[11px] text-black/45">
+                    Photos without a box stay here.
                   </span>
                 ) : null}
               </div>
@@ -426,21 +608,21 @@ export function UploadDialog() {
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
-                void handleFile(e.dataTransfer.files?.[0]);
+                void handleFiles(e.dataTransfer.files);
               }}
               className="flex h-40 w-full flex-col items-center justify-center gap-2 border border-dashed border-black/25 bg-[#f6f6f6] text-sm transition-colors hover:bg-[#efefef] disabled:opacity-60"
             >
               {busy === "reading" ? (
                 <span className="font-mono text-xs tracking-wide">
-                  Reading photo…
+                  Reading photos…
                 </span>
               ) : (
                 <>
                   {/* Touch screens have nothing to drop from. */}
-                  <span className="pointer-coarse:hidden">Drop or choose an image</span>
-                  <span className="hidden pointer-coarse:inline">Take or choose a photo</span>
+                  <span className="pointer-coarse:hidden">Drop or choose images</span>
+                  <span className="hidden pointer-coarse:inline">Take or choose photos</span>
                   <span className="font-mono text-[10px] text-black/45">
-                    JPG · PNG · WEBP
+                    JPG · PNG · WEBP · up to {MAX_PHOTOS} at once
                   </span>
                 </>
               )}
